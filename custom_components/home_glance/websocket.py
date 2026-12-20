@@ -12,6 +12,15 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 
 from .const import (
+    CONF_BLOCKS,
+    CONF_ICON,
+    CONF_MAX,
+    CONF_MIN,
+    CONF_SPARK,
+    CONF_WARN_ABOVE,
+    CONF_WARN_BELOW,
+    CONF_WARN_NOT,
+    SPARK_DAYS,
     CONF_ATTRIBUTE,
     CONF_CARDS,
     CONF_ENTITIES,
@@ -56,6 +65,13 @@ def _for_panel(card: dict[str, Any]) -> dict[str, Any]:
         CONF_LABEL: card.get(CONF_LABEL, ""),
         CONF_PAGE: card_page(card),
         CONF_SHAPE: card.get(CONF_SHAPE) if card.get(CONF_SHAPE) in SHAPES else SHAPE_TILE,
+        CONF_ICON: card.get(CONF_ICON, ""),
+        CONF_MIN: card.get(CONF_MIN),
+        CONF_MAX: card.get(CONF_MAX),
+        CONF_WARN_ABOVE: card.get(CONF_WARN_ABOVE),
+        CONF_WARN_BELOW: card.get(CONF_WARN_BELOW),
+        CONF_WARN_NOT: card.get(CONF_WARN_NOT, ""),
+        CONF_SPARK: card.get(CONF_SPARK, 0),
     }
 
 
@@ -91,6 +107,30 @@ def _clean_card(raw: Any, seen: set[str]) -> dict[str, Any]:
     label = str(raw.get(CONF_LABEL) or "").strip()
     if label:
         card[CONF_LABEL] = label
+    icon = str(raw.get(CONF_ICON) or "").strip().lower()
+    if icon:
+        if not re.match(r"^[a-z0-9-]{1,32}$", icon):
+            raise CardError(f"Card '{key}': icon must be a Phosphor icon name")
+        card[CONF_ICON] = icon
+    for field in (CONF_MIN, CONF_MAX, CONF_WARN_ABOVE, CONF_WARN_BELOW):
+        if raw.get(field) not in (None, ""):
+            try:
+                card[field] = float(raw[field])
+            except (TypeError, ValueError) as err:
+                raise CardError(f"Card '{key}': {field} must be a number") from err
+    warn_not = raw.get(CONF_WARN_NOT)
+    if isinstance(warn_not, list):
+        warn_not = ",".join(str(s) for s in warn_not)
+    if str(warn_not or "").strip():
+        card[CONF_WARN_NOT] = str(warn_not).strip()
+    try:
+        spark = int(raw.get(CONF_SPARK) or 0)
+    except (TypeError, ValueError) as err:
+        raise CardError(f"Card '{key}': spark_days must be 0, 7 or 30") from err
+    if spark not in SPARK_DAYS:
+        raise CardError(f"Card '{key}': spark_days must be 0, 7 or 30")
+    if spark:
+        card[CONF_SPARK] = spark
 
     if kind == KIND_COUNT:
         entities = [str(e).strip() for e in (raw.get(CONF_ENTITIES) or []) if str(e).strip()]
@@ -137,7 +177,40 @@ def ws_config(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
         "cards": [_for_panel(c) for c in entry.options.get(CONF_CARDS, []) if c.get(CONF_KEY)],
         "pages": MAX_PAGES,
         "feed_paused": entry.runtime_data.paused,
+        "blocks": entry.options.get(CONF_BLOCKS) or {},
     })
+
+
+JOEL_KEYS = ("hatch", "night_started", "asleep_history", "wakeups_history", "avg_asleep", "manual", "away_days", "nursery")
+ENTITY = vol.Match(r"^[a-z_]+\.[a-z0-9_]+$")
+BLOCKS_SCHEMA = vol.Schema({
+    vol.Optional("joel"): vol.Any(None, vol.Schema({vol.Required("hatch"): ENTITY, **{vol.Optional(k): ENTITY for k in JOEL_KEYS if k != "hatch"}})),
+    vol.Optional("house"): vol.Any(None, vol.Schema({
+        vol.Optional("climate"): ENTITY,
+        vol.Optional("outside"): ENTITY,
+        vol.Required("floors"): vol.All([vol.All([{vol.Required("l"): vol.All(str, vol.Length(1, 10)), vol.Required("e"): ENTITY}], vol.Length(1, 4))], vol.Length(1, 3)),
+    })),
+})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "home_glance/save_blocks", vol.Required("blocks"): dict})
+@websocket_api.require_admin
+@callback
+def ws_save_blocks(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Replace the extra blocks (joel, house). A block set to null is removed."""
+    entry = _entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_loaded", "Home Glance is not running")
+        return
+    try:
+        new = BLOCKS_SCHEMA(msg["blocks"])
+    except vol.Invalid as err:
+        connection.send_error(msg["id"], "invalid_blocks", str(err))
+        return
+    merged = {**(entry.options.get(CONF_BLOCKS) or {}), **new}
+    merged = {k: v for k, v in merged.items() if v}
+    hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_BLOCKS: merged})
+    connection.send_result(msg["id"], {"blocks": merged})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "home_glance/save", vol.Required("cards"): list})
@@ -163,3 +236,4 @@ def async_register(hass: HomeAssistant) -> None:
     """Register the commands. Called once per run."""
     websocket_api.async_register_command(hass, ws_config)
     websocket_api.async_register_command(hass, ws_save)
+    websocket_api.async_register_command(hass, ws_save_blocks)

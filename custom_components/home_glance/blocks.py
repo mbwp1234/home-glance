@@ -1,0 +1,183 @@
+"""Pure functions behind the feed's extra blocks. No Home Assistant imports, so they test with plain Python.
+
+`get(entity_id)` returns (state, attributes, last_changed) or None.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import datetime, timedelta, timezone
+from typing import Any, Callable
+
+UNAVAILABLE = ("unavailable", "unknown")
+DAYS = "MTWTFSS"  # Monday first, as datetime.weekday()
+
+Getter = Callable[[str], "tuple[str, dict, datetime] | None"]
+
+
+def num(raw: Any) -> float | None:
+    """A number, or None. A missing reading never becomes 0."""
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return None
+    return value if value == value else None  # NaN
+
+
+def csv_ints(raw: Any) -> list[int]:
+    """Ring-buffer text: keep only plain integers (the helper reads 'unknown' before its first write)."""
+    return [int(p) for p in str(raw or "").split(",") if re.match(r"^[0-9]+$", p.strip() or "x")]
+
+
+def tone(value: Any, card: dict[str, Any]) -> str | None:
+    """'warn' or 'ok' from the card's rules; None when there is no value to judge."""
+    rules = ("warn_above", "warn_below", "warn_not")
+    if not any(card.get(r) not in (None, "", []) for r in rules):
+        return None
+    if value is None or value == "":
+        return None
+    n = num(value)
+    above, below = num(card.get("warn_above")), num(card.get("warn_below"))
+    if n is not None and above is not None and n > above:
+        return "warn"
+    if n is not None and below is not None and n < below:
+        return "warn"
+    allowed = card.get("warn_not")
+    if allowed:
+        names = allowed if isinstance(allowed, list) else str(allowed).split(",")
+        names = [s.strip().lower() for s in names if s.strip()]
+        if names and n is None and str(value).strip().lower() not in names:
+            return "warn"
+    return "ok"
+
+
+def _local(dt: datetime, tz: timezone) -> datetime:
+    return dt.astimezone(tz)
+
+
+def _is_night_hour(hour: int) -> bool:
+    return hour >= 18 or hour < 5
+
+
+def joel(get: Getter, cfg: dict[str, str], now: datetime, tz, started_at: datetime | None) -> dict[str, Any]:
+    """Phase, timer start, last night, average and the last 7 nights. Rules: the ios-widgets-v2 handoff, section 3.2."""
+
+    def st(key: str):
+        eid = cfg.get(key)
+        return get(eid) if eid else None
+
+    def iso(dt: datetime | None) -> str | None:
+        return dt.astimezone(timezone.utc).isoformat() if dt else None
+
+    today = _local(now, tz)
+
+    # Bedtime of the current night, trusted only while sane.
+    bedtime = None
+    ns = st("night_started")
+    if ns and ns[0] not in UNAVAILABLE:
+        try:
+            b = datetime.fromisoformat(ns[0])
+            b = b.replace(tzinfo=tz) if b.tzinfo is None else b
+            if b.year > 1990 and b <= now and now - b < timedelta(hours=16):
+                bedtime = b
+        except ValueError:
+            bedtime = None
+
+    phase, since = "awake", None
+
+    # (1) A hand-logged session still running.
+    running = None
+    man = st("manual")
+    if man and man[0] not in UNAVAILABLE:
+        for part in str(man[0]).split("|"):
+            bits = part.split("~")
+            if len(bits) >= 2 and bits[1] == "a" and bits[0].isdigit():
+                start = datetime.fromtimestamp(int(bits[0]) * 60, timezone.utc)
+                night = "n" in bits[2:] or ("p" not in bits[2:] and _is_night_hour(_local(start, tz).hour))
+                running = ("asleep" if night else "nap", start)
+    logged_nap_today = False
+    if man and man[0] not in UNAVAILABLE:
+        for part in str(man[0]).split("|"):
+            bits = part.split("~")
+            if bits and bits[0].isdigit() and _local(datetime.fromtimestamp(int(bits[0]) * 60, timezone.utc), tz).date() == today.date():
+                logged_nap_today = True
+
+    away = st("away_days")
+    nanny = bool(away and today.strftime("%Y%m%d") in str(away[0]).split("|"))
+    hatch = st("hatch")
+
+    if running:
+        phase, since = running
+    elif nanny and not logged_nap_today:
+        phase, since = "nanny", None
+    elif hatch is None or hatch[0] in UNAVAILABLE:
+        phase, since = "offline", None
+    else:
+        state, _attrs, changed = hatch
+        playing = state == "playing" or (now - changed) < timedelta(minutes=2)
+        restamped = started_at is not None and abs((changed - started_at).total_seconds()) < 180
+        if playing and bedtime:
+            phase, since = "asleep", bedtime
+        elif playing:
+            phase, since = "nap", None if restamped else changed
+        else:
+            phase, since = "awake", None if restamped else changed
+
+    asleep_hist = csv_ints(st("asleep_history")[0] if st("asleep_history") else "")[-7:]
+    wake_hist = csv_ints(st("wakeups_history")[0] if st("wakeups_history") else "")[-7:]
+    # Weekday letter of the morning each night ended: the newest is this morning,
+    # or, during a running night, the morning before it started.
+    anchor = (bedtime or today) if phase == "asleep" else today
+    nights = []
+    for i, m in enumerate(asleep_hist):
+        back = len(asleep_hist) - 1 - i
+        day = (anchor - timedelta(days=back)).weekday()
+        j = i - (len(asleep_hist) - len(wake_hist))  # both buffers end on the same night
+        w = wake_hist[j] if 0 <= j < len(wake_hist) else None
+        nights.append({"m": m, "w": w, "d": DAYS[day]})
+
+    avg = st("avg_asleep")
+    nursery = st("nursery")
+    nv = num(nursery[0]) if nursery else None
+    return {
+        "phase": phase,
+        "since": iso(since),
+        "last": asleep_hist[-1] if asleep_hist else None,
+        "avg": int(round(num(avg[0]))) if avg and num(avg[0]) is not None else None,
+        "nights": nights,
+        "nursery": round(nv, 1) if nv is not None else None,
+    }
+
+
+def house(get: Getter, cfg: dict[str, Any], h24: dict[str, list[float | None]]) -> dict[str, Any]:
+    """Thermostat, outside, and each room per floor with its last 24 hourly means."""
+
+    def val(eid: str | None, attr: str | None = None) -> float | None:
+        s = get(eid) if eid else None
+        if s is None or s[0] in UNAVAILABLE:
+            return None
+        return num(s[1].get(attr) if attr else s[0])
+
+    climate = cfg.get("climate")
+    cs = get(climate) if climate else None
+    out_id = cfg.get("outside")
+    out = val(out_id)
+    floors = []
+    for floor in cfg.get("floors") or []:
+        row = []
+        for room in floor:
+            t = val(room.get("e"))
+            row.append({"l": str(room.get("l", ""))[:10], "t": round(t, 1) if t is not None else None, "h24": h24.get(room.get("e"))})
+        floors.append(row)
+    inside = val(climate, "current_temperature")
+    goal = val(climate, "temperature")
+    return {
+        "inside": inside,
+        "goal": goal,
+        "mode": cs[0] if cs and cs[0] not in UNAVAILABLE else None,
+        "outside": round(out, 1) if out is not None else None,
+        "outside_h24": h24.get(out_id) if out_id else None,
+        "floors": floors,
+    }
