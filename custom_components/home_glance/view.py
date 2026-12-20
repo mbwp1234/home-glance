@@ -21,7 +21,10 @@ from .const import (
     CONF_KIND,
     CONF_LABEL,
     CONF_MATCH,
+    CONF_PAGE,
+    CONF_SUBTRACT,
     DOMAIN,
+    MAX_PAGES,
     FEED_URL,
     KIND_COUNT,
 )
@@ -64,9 +67,13 @@ def _card(hass: HomeAssistant, card: dict[str, Any]) -> dict[str, Any]:
 
     attribute = card.get(CONF_ATTRIBUTE)
     raw = state.attributes.get(attribute) if attribute else state.state
+    value = _number(raw)
+    subtract = card.get(CONF_SUBTRACT)
+    if subtract is not None and isinstance(value, (int, float)) and not isinstance(value, bool):
+        value = round(value - float(subtract), 2)
     return {
         "label": label or state.name,
-        "value": _number(raw),
+        "value": value,
         "unit": None if attribute else state.attributes.get("unit_of_measurement"),
         "available": state.state not in UNAVAILABLE,
         "changed": state.last_changed.isoformat(),
@@ -94,12 +101,17 @@ class HomeGlanceView(HomeAssistantView):
         if entry.runtime_data.paused:
             return self._no_store(self.json_message("Home Glance feed is paused", HTTPStatus.SERVICE_UNAVAILABLE))
 
-        cards = {
-            card[CONF_KEY]: _card(hass, card)
-            for card in entry.options.get(CONF_CARDS, [])
-            if card.get(CONF_KEY)
-        }
-        return self._no_store(self.json({"at": dt_util.utcnow().isoformat(), "cards": cards}))
+        cards: dict[str, Any] = {}
+        pages: dict[str, list[str]] = {str(n): [] for n in range(1, MAX_PAGES + 1)}
+        for card in entry.options.get(CONF_CARDS, []):
+            key = card.get(CONF_KEY)
+            if not key:
+                continue
+            page = min(MAX_PAGES, max(1, int(card.get(CONF_PAGE) or 1)))
+            cards[key] = {**_card(hass, card), "page": page}
+            pages[str(page)].append(key)
+        # "pages" keeps the order set in the integration's options: widget N shows pages["N"].
+        return self._no_store(self.json({"at": dt_util.utcnow().isoformat(), "cards": cards, "pages": pages}))
 
     @staticmethod
     def _no_store(response: web.Response) -> web.Response:

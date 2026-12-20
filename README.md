@@ -20,6 +20,8 @@ Settings → Devices & services → Home Glance → **Configure**.
 
 The key is the name the widget reads: lowercase letters, digits and `_`.
 
+**Widget page** (1, 2 or 3) says which Home Glance widget shows the card. Stack the three widgets in an iOS Smart Stack to swipe between them. Cards show in the order you add them; each widget size shows as many as fit.
+
 ## The feed
 
 `GET /api/home_glance/feed.json`
@@ -30,7 +32,8 @@ The key is the name the widget reads: lowercase letters, digits and `_`.
   "cards": {
     "inside": { "label": "Inside", "value": 71.2, "unit": null, "available": true, "changed": "…" },
     "lights": { "label": "Lights", "value": 1, "of": 2, "available": true }
-  }
+  },
+  "pages": { "1": ["inside", "lights"], "2": [], "3": [] }
 }
 ```
 

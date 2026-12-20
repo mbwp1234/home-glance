@@ -28,12 +28,16 @@
           "key": "Card key",
           "entity": "Entity",
           "attribute": "Attribute (optional)",
-          "label": "Label (optional)"
+          "subtract": "Subtract (optional)",
+          "label": "Label (optional)",
+          "page": "Widget page"
         },
         "data_description": {
           "key": "The name the widget reads, such as lake or array. Lowercase letters, digits and _ only.",
           "attribute": "Leave empty to use the state. For example current_temperature on a climate entity.",
-          "label": "Text shown under the value. Defaults to the entity's name."
+          "label": "Text shown under the value. Defaults to the entity's name.",
+          "subtract": "Taken off a numeric value before it is sent, such as a full-pond level, so the card shows the difference.",
+          "page": "Which Home Glance widget shows this card: 1, 2 or 3. Cards show in the order you add them."
         }
       },
       "add_count": {
@@ -43,22 +47,32 @@
           "key": "Card key",
           "entities": "Entities",
           "match": "State to count",
-          "label": "Label (optional)"
+          "label": "Label (optional)",
+          "page": "Widget page"
         },
         "data_description": {
-          "key": "The name the widget reads, such as lights. Lowercase letters, digits and _ only."
+          "key": "The name the widget reads, such as lights. Lowercase letters, digits and _ only.",
+          "page": "Which Home Glance widget shows this card: 1, 2 or 3. Cards show in the order you add them."
         }
       },
       "edit": {
         "title": "Edit a card",
-        "data": { "key": "Card" }
+        "data": {
+          "key": "Card"
+        }
       },
       "edit_entity": {
         "title": "Edit {key}",
         "data": {
           "entity": "Entity",
           "attribute": "Attribute (optional)",
-          "label": "Label (optional)"
+          "subtract": "Subtract (optional)",
+          "label": "Label (optional)",
+          "page": "Widget page"
+        },
+        "data_description": {
+          "subtract": "Taken off a numeric value before it is sent, such as a full-pond level, so the card shows the difference.",
+          "page": "Which Home Glance widget shows this card: 1, 2 or 3. Cards show in the order you add them."
         }
       },
       "edit_count": {
@@ -66,12 +80,18 @@
         "data": {
           "entities": "Entities",
           "match": "State to count",
-          "label": "Label (optional)"
+          "label": "Label (optional)",
+          "page": "Widget page"
+        },
+        "data_description": {
+          "page": "Which Home Glance widget shows this card: 1, 2 or 3. Cards show in the order you add them."
         }
       },
       "remove": {
         "title": "Remove cards",
-        "data": { "cards": "Cards to remove" }
+        "data": {
+          "cards": "Cards to remove"
+        }
       }
     },
     "error": {
@@ -81,7 +101,9 @@
   },
   "entity": {
     "switch": {
-      "feed": { "name": "Feed" }
+      "feed": {
+        "name": "Feed"
+      }
     }
   }
 }

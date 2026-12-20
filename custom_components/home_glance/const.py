@@ -10,6 +10,9 @@ CONF_ENTITIES = "entities"
 CONF_ATTRIBUTE = "attribute"
 CONF_LABEL = "label"
 CONF_MATCH = "match"
+CONF_SUBTRACT = "subtract"
+CONF_PAGE = "page"
+MAX_PAGES = 3
 
 KIND_ENTITY = "entity"
 KIND_COUNT = "count"
