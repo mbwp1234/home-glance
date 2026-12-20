@@ -105,6 +105,24 @@ def _extras(card: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+async def _hatch_rows(hass: HomeAssistant, eid: str, hours: int = 24) -> list | None:
+    """The Hatch's recorded states over the last hours, oldest first, as (state, last_changed). None when the recorder cannot say."""
+    try:
+        from homeassistant.components.recorder import get_instance, history
+
+        end = dt_util.utcnow()
+        start = end - timedelta(hours=hours)
+
+        def _read():
+            got = history.state_changes_during_period(hass, start, end, eid, no_attributes=True, include_start_time_state=True)
+            return [(st.state, st.last_changed) for st in got.get(eid, [])]
+
+        rows = await get_instance(hass).async_add_executor_job(_read)
+        return rows or None
+    except Exception:  # a history failure must never take the feed down: fall back to the live state
+        return None
+
+
 async def _means(hass: HomeAssistant, ids: list[str], hours: int, period: str) -> dict[str, list[Any]]:
     """Recorder statistics means, oldest first, one slot per period; None where the recorder has no row."""
     if not ids:
@@ -202,7 +220,8 @@ class HomeGlanceView(HomeAssistantView):
         get = _getter(hass)
         tz = dt_util.get_default_time_zone()
         if extra.get("joel"):
-            body["joel"] = blocks.joel(get, extra["joel"], dt_util.utcnow(), tz, hass.data.get(DATA_STARTED))
+            rows = await _hatch_rows(hass, extra["joel"]["hatch"]) if extra["joel"].get("hatch") else None
+            body["joel"] = blocks.joel(get, extra["joel"], dt_util.utcnow(), tz, hass.data.get(DATA_STARTED), rows)
         if extra.get("house"):
             cfg = extra["house"]
             ids = [r.get("e") for f in cfg.get("floors") or [] for r in f if r.get("e")]
