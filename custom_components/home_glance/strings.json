@@ -1,0 +1,87 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Home Glance",
+        "description": "Adds a JSON feed at /api/home_glance/feed.json for Home Screen widgets. It starts empty: add cards afterwards with Configure. The feed needs no login, so share it only on a network you trust (for example with Tailscale Serve)."
+      }
+    },
+    "abort": {
+      "already_configured": "Home Glance is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Home Glance cards",
+        "menu_options": {
+          "add_entity": "Add a card from one entity",
+          "add_count": "Add a card that counts entities",
+          "edit": "Edit a card",
+          "remove": "Remove cards"
+        }
+      },
+      "add_entity": {
+        "title": "Card from one entity",
+        "description": "The card shows the entity's state, or one of its attributes.",
+        "data": {
+          "key": "Card key",
+          "entity": "Entity",
+          "attribute": "Attribute (optional)",
+          "label": "Label (optional)"
+        },
+        "data_description": {
+          "key": "The name the widget reads, such as lake or array. Lowercase letters, digits and _ only.",
+          "attribute": "Leave empty to use the state. For example current_temperature on a climate entity.",
+          "label": "Text shown under the value. Defaults to the entity's name."
+        }
+      },
+      "add_count": {
+        "title": "Card that counts entities",
+        "description": "The card shows how many of the chosen entities are in one state, such as lights that are on.",
+        "data": {
+          "key": "Card key",
+          "entities": "Entities",
+          "match": "State to count",
+          "label": "Label (optional)"
+        },
+        "data_description": {
+          "key": "The name the widget reads, such as lights. Lowercase letters, digits and _ only."
+        }
+      },
+      "edit": {
+        "title": "Edit a card",
+        "data": { "key": "Card" }
+      },
+      "edit_entity": {
+        "title": "Edit {key}",
+        "data": {
+          "entity": "Entity",
+          "attribute": "Attribute (optional)",
+          "label": "Label (optional)"
+        }
+      },
+      "edit_count": {
+        "title": "Edit {key}",
+        "data": {
+          "entities": "Entities",
+          "match": "State to count",
+          "label": "Label (optional)"
+        }
+      },
+      "remove": {
+        "title": "Remove cards",
+        "data": { "cards": "Cards to remove" }
+      }
+    },
+    "error": {
+      "key_invalid": "Use 1 to 32 lowercase letters, digits or _.",
+      "key_exists": "A card with this key already exists."
+    }
+  },
+  "entity": {
+    "switch": {
+      "feed": { "name": "Feed" }
+    }
+  }
+}
