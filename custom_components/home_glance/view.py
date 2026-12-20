@@ -221,7 +221,8 @@ class HomeGlanceView(HomeAssistantView):
         tz = dt_util.get_default_time_zone()
         if extra.get("baby"):
             rows = await _hatch_rows(hass, extra["baby"]["hatch"]) if extra["baby"].get("hatch") else None
-            body["baby"] = blocks.baby(get, extra["baby"], dt_util.utcnow(), tz, hass.data.get(DATA_STARTED), rows)
+            door = await _hatch_rows(hass, extra["baby"]["door"]) if extra["baby"].get("door") else None
+            body["baby"] = blocks.baby(get, extra["baby"], dt_util.utcnow(), tz, hass.data.get(DATA_STARTED), rows, door)
         if extra.get("house"):
             cfg = extra["house"]
             ids = [r.get("e") for f in cfg.get("floors") or [] for r in f if r.get("e")]
