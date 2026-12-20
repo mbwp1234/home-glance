@@ -106,7 +106,7 @@ class HomeGlanceOptionsFlow(OptionsFlow):
         return self._cards
 
     def _save(self) -> ConfigFlowResult:
-        return self.async_create_entry(data={CONF_CARDS: self.cards})
+        return self.async_create_entry(data={**self.config_entry.options, CONF_CARDS: self.cards})
 
     def _key_error(self, key: str) -> str | None:
         if not re.match(KEY_PATTERN, key or ""):

@@ -63,3 +63,14 @@ tailscale serve --bg --set-path /widget http://<home-assistant-ip>:8123/api/home
 ```
 
 The feed is then at `https://<machine>.<tailnet>.ts.net/widget/feed.json`, reachable only from your tailnet. Leave out anything you would not want readable on your local network.
+
+## v0.4: display hints, sparklines and blocks
+
+Each card can also carry `icon` (a Phosphor name), `min`/`max` (the meter's scale), `warn_above`/`warn_below`/`warn_not` (the feed sends `tone: "ok" | "warn"`, or `null` when there is no value), and `spark_days` (7 or 30: daily means from recorder statistics, `null` for a missing day). Set them with the `home_glance/save` websocket command; the panel keeps them when it saves.
+
+Two optional blocks are set with `home_glance/save_blocks` and appear at the top level of the feed:
+
+- `joel`: a sleep phase (`awake`/`nap`/`asleep`/`nanny`/`offline`), when it began (`null` when unknown, e.g. a state re-stamped by a restart), last night, the 7-night average and up to 7 nights, read from ring-buffer helpers. Entity ids live in the options, never in code.
+- `house`: thermostat reading/goal/mode, outside, and rooms per floor, each with 24 hourly means (`h24`).
+
+No entity id is ever sent in the feed. Tests: `python3 tests/test_blocks.py`.

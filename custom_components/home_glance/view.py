@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from http import HTTPStatus
+from datetime import timedelta
 from typing import Any
 
 from aiohttp import web
@@ -12,7 +13,14 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
+from . import blocks
 from .const import (
+    CONF_BLOCKS,
+    CONF_ICON,
+    CONF_MAX,
+    CONF_MIN,
+    CONF_SPARK,
+    DATA_STARTED,
     CONF_ATTRIBUTE,
     CONF_CARDS,
     CONF_ENTITIES,
@@ -75,13 +83,65 @@ def _card(hass: HomeAssistant, card: dict[str, Any]) -> dict[str, Any]:
     subtract = card.get(CONF_SUBTRACT)
     if subtract is not None and isinstance(value, (int, float)) and not isinstance(value, bool):
         value = round(value - float(subtract), 2)
+    available = state.state not in UNAVAILABLE
     return {
         "label": label or state.name,
         "value": value,
         "unit": None if attribute else state.attributes.get("unit_of_measurement"),
-        "available": state.state not in UNAVAILABLE,
+        "available": available,
         "changed": state.last_changed.isoformat(),
+        "tone": blocks.tone(value if available else None, card),
     }
+
+
+def _extras(card: dict[str, Any]) -> dict[str, Any]:
+    """Display hints set in the panel: sent only when set."""
+    out: dict[str, Any] = {}
+    if card.get(CONF_ICON):
+        out["icon"] = str(card[CONF_ICON])
+    for k in (CONF_MIN, CONF_MAX):
+        if card.get(k) is not None:
+            out[k] = card[k]
+    return out
+
+
+async def _means(hass: HomeAssistant, ids: list[str], hours: int, period: str) -> dict[str, list[Any]]:
+    """Recorder statistics means, oldest first, one slot per period; None where the recorder has no row."""
+    if not ids:
+        return {}
+    from homeassistant.components.recorder import get_instance
+    from homeassistant.components.recorder.statistics import statistics_during_period
+
+    step = timedelta(hours=1 if period == "hour" else 24)
+    end = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
+    if period == "day":
+        end = dt_util.start_of_local_day()
+    start = end - timedelta(hours=hours)
+    try:
+        rows = await get_instance(hass).async_add_executor_job(
+            statistics_during_period, hass, start, end, set(ids), period, None, {"mean"}
+        )
+    except Exception:  # noqa: BLE001 - a recorder failure must not take the feed down
+        return {}
+    out: dict[str, list[Any]] = {}
+    slots = int(hours * 3600 // step.total_seconds())
+    for eid in ids:
+        series: list[Any] = [None] * slots
+        for row in rows.get(eid, []):
+            t = row.get("start")
+            t = dt_util.utc_from_timestamp(t) if isinstance(t, (int, float)) else t
+            i = int((t - start).total_seconds() // step.total_seconds())
+            if 0 <= i < slots and row.get("mean") is not None:
+                series[i] = round(float(row["mean"]), 1)
+        out[eid] = series if any(x is not None for x in series) else None
+    return out
+
+
+def _getter(hass: HomeAssistant):
+    def get(eid: str):
+        s = hass.states.get(eid)
+        return (s.state, dict(s.attributes), s.last_changed) if s else None
+    return get
 
 
 def card_page(card: dict[str, Any]) -> int:
@@ -127,10 +187,29 @@ class HomeGlanceView(HomeAssistantView):
             if page == PAGE_OFF:
                 continue  # configured but on no widget: not sent
             shape = card.get(CONF_SHAPE) if card.get(CONF_SHAPE) in SHAPES else SHAPE_TILE
-            cards[key] = {**_card(hass, card), "page": page, "shape": shape}
+            cards[key] = {**_card(hass, card), **_extras(card), "page": page, "shape": shape}
             pages[str(page)].append(key)
+            days = card.get(CONF_SPARK) or 0
+            if days and card.get(CONF_ENTITY):
+                spark = (await _means(hass, [card[CONF_ENTITY]], days * 24, "day")).get(card[CONF_ENTITY])
+                if spark and card.get(CONF_SUBTRACT) is not None:
+                    spark = [None if x is None else round(x - float(card[CONF_SUBTRACT]), 2) for x in spark]
+                if spark:
+                    cards[key]["spark"] = spark
         # "pages" keeps the order set in the integration's options: widget N shows pages["N"].
-        return self._no_store(self.json({"at": dt_util.utcnow().isoformat(), "cards": cards, "pages": pages}))
+        body: dict[str, Any] = {"at": dt_util.utcnow().isoformat(), "cards": cards, "pages": pages}
+        extra = entry.options.get(CONF_BLOCKS) or {}
+        get = _getter(hass)
+        tz = dt_util.get_default_time_zone()
+        if extra.get("joel"):
+            body["joel"] = blocks.joel(get, extra["joel"], dt_util.utcnow(), tz, hass.data.get(DATA_STARTED))
+        if extra.get("house"):
+            cfg = extra["house"]
+            ids = [r.get("e") for f in cfg.get("floors") or [] for r in f if r.get("e")]
+            if cfg.get("outside"):
+                ids.append(cfg["outside"])
+            body["house"] = blocks.house(get, cfg, await _means(hass, ids, 24, "hour"))
+        return self._no_store(self.json(body))
 
     @staticmethod
     def _no_store(response: web.Response) -> web.Response:
