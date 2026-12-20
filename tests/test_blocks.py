@@ -46,6 +46,22 @@ check("awake from the merged end", j["since"] == (NOW - timedelta(minutes=30)).i
 rows = H(("idle", 300), ("playing", 40), ("playing", 10))
 j = b.joel(world(hatch=("playing", {}, NOW - timedelta(minutes=10))), CFG, NOW, TZ, NOW - timedelta(minutes=10, seconds=5), rows)
 check("nap timer from recorder start", j["phase"] == "nap" and j["since"] == (NOW - timedelta(minutes=40)).isoformat())
+# Today's nap: door shut 10:04:35, Hatch on 10:04:41, a trip 10:17:11-10:17:18 → he was left at 10:17:18
+T0 = NOW - timedelta(minutes=60)
+hrows = [("idle", T0 - timedelta(minutes=30)), ("playing", T0)]
+drows = [("on", T0 - timedelta(minutes=9)), ("off", T0 - timedelta(seconds=6)), ("on", T0 + timedelta(minutes=12, seconds=30)), ("off", T0 + timedelta(minutes=12, seconds=37))]
+j = b.joel(world(hatch=("playing", {}, T0)), CFG, NOW, TZ, None, hrows, drows)
+check("nap timer from the last settling exit", j["phase"] == "nap" and j["since"] == (T0 + timedelta(minutes=12, seconds=37)).isoformat())
+# a visit 40 min in is a wake-up, not settling: the timer stays at the first exit
+d2 = drows + [("on", T0 + timedelta(minutes=40)), ("off", T0 + timedelta(minutes=41))]
+check("a later visit is not settling", b.settled_at(T0, b.door_opens(d2), "nap") == T0 + timedelta(minutes=12, seconds=37))
+# someone still in the room: settling, no timer
+check("open door in the chain = settling", b.settled_at(T0, b.door_opens(drows[:3]), "nap") is None)
+# a 1 s flicker is chatter
+check("door chatter dropped", b.door_opens([("on", T0), ("off", T0 + timedelta(seconds=1))]) == [])
+# no door rows: the Hatch start, as before
+j = b.joel(world(hatch=("playing", {}, T0)), CFG, NOW, TZ, None, hrows, None)
+check("no door history: Hatch start", j["since"] == T0.isoformat())
 j = b.joel(world(hatch=("unavailable", {}, NOW)), CFG, NOW, TZ, None)
 check("offline", j["phase"] == "offline" and j["since"] is None)
 bed = (NOW - timedelta(hours=2)).astimezone(TZ).strftime("%Y-%m-%d %H:%M:%S")

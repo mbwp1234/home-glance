@@ -181,7 +181,7 @@ def ws_config(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
     })
 
 
-JOEL_KEYS = ("hatch", "night_started", "asleep_history", "wakeups_history", "avg_asleep", "manual", "away_days", "nursery")
+JOEL_KEYS = ("hatch", "night_started", "asleep_history", "wakeups_history", "avg_asleep", "manual", "away_days", "nursery", "door")
 ENTITY = vol.Match(r"^[a-z_]+\.[a-z0-9_]+$")
 BLOCKS_SCHEMA = vol.Schema({
     vol.Optional("joel"): vol.Any(None, vol.Schema({vol.Required("hatch"): ENTITY, **{vol.Optional(k): ENTITY for k in JOEL_KEYS if k != "hatch"}})),

@@ -77,7 +77,45 @@ def hatch_spans(rows: list[tuple[str, datetime]], merge: timedelta = timedelta(m
     return out
 
 
-def joel(get: Getter, cfg: dict[str, str], now: datetime, tz, started_at: datetime | None, history: list | None = None) -> dict[str, Any]:
+# The card's settling rules (psNurserySessions): nap / night.
+EXIT_WINDOW = {"nap": timedelta(minutes=25), "asleep": timedelta(minutes=30)}
+SETTLE_MAX = {"nap": timedelta(minutes=30), "asleep": timedelta(minutes=60)}
+DOOR_MIN = timedelta(seconds=2)
+
+
+def door_opens(rows: list[tuple[str, datetime]]) -> list[tuple[datetime, datetime | None]]:
+    """Door-open spans (from, to) from recorder rows, oldest first; to is None while it stands open.
+    A closed flicker under 2 s is chatter (door_min_sec) and dropped."""
+    out = []
+    for i, (state, at) in enumerate(rows):
+        if state != "on" or (i and rows[i - 1][0] == "on"):
+            continue
+        to = next((t for st, t in rows[i + 1:] if st != "on"), None)
+        if to is not None and to - at < DOOR_MIN:
+            continue
+        out.append((at, to))
+    return out
+
+
+def settled_at(start: datetime, opens: list, kind: str) -> datetime | None:
+    """When he was LEFT ALONE: the close of the last door visit that chains off the previous one's close
+    within the exit window, capped by settle_max from the start. An open straddling the start counts,
+    clamped to it. None while a chained visit still stands open: settling is in progress."""
+    win, cap = EXIT_WINDOW[kind], SETTLE_MAX[kind]
+    settled = quiet = start
+    for frm, to in opens:
+        if to is not None and to <= start:
+            continue
+        frm = max(frm, start)
+        if frm - quiet > win or frm - start > cap:
+            break
+        if to is None:
+            return None
+        settled = quiet = to
+    return settled
+
+
+def joel(get: Getter, cfg: dict[str, str], now: datetime, tz, started_at: datetime | None, history: list | None = None, door: list | None = None) -> dict[str, Any]:
     """Phase, timer start, last night, average and the last 7 nights. Rules: the ios-widgets-v2 handoff, section 3.2."""
 
     def st(key: str):
@@ -139,11 +177,15 @@ def joel(get: Getter, cfg: dict[str, str], now: datetime, tz, started_at: dateti
         spans = hatch_spans(history) if history else []
         open_start = spans[-1][0] if spans and spans[-1][1] is None else None
         last_end = next((e for _s, e in reversed(spans) if e is not None), None)
+        opens = door_opens(door) if door else None
         if playing and bedtime:
             phase, since = "asleep", bedtime
         elif playing:
             phase, since = "nap", open_start or (None if restamped else changed)
-        else:
+        if playing and since is not None and opens is not None:
+            # The dashboard's timer runs from when they left him, not from the Hatch: same here.
+            since = settled_at(since, opens, phase)
+        if not playing:
             phase, since = "awake", last_end or (None if restamped else changed)
 
     asleep_hist = csv_ints(st("asleep_history")[0] if st("asleep_history") else "")[-7:]
