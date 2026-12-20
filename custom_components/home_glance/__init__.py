@@ -14,7 +14,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.loader import async_get_integration
 
-from .const import DATA_VIEW_REGISTERED, DATA_WS_REGISTERED, DOMAIN
+from homeassistant.util import dt as dt_util
+
+from .const import DATA_STARTED, DATA_VIEW_REGISTERED, DATA_WS_REGISTERED, DOMAIN
 from .panel import async_register_panel, async_remove_panel
 from .view import HomeGlanceView
 from .websocket import async_register as async_register_ws
@@ -37,6 +39,8 @@ type HomeGlanceConfigEntry = ConfigEntry[HomeGlanceData]
 async def async_setup_entry(hass: HomeAssistant, entry: HomeGlanceConfigEntry) -> bool:
     """Set up Home Glance from a config entry."""
     entry.runtime_data = HomeGlanceData()
+    # First load in this run is ~Home Assistant start: states restored then carry that last_changed.
+    hass.data.setdefault(DATA_STARTED, dt_util.utcnow())
 
     # A view cannot be removed once registered, so it is registered once and
     # answers 404 whenever no Home Glance entry is loaded.
