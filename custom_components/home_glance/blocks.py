@@ -116,8 +116,9 @@ def joel(get: Getter, cfg: dict[str, str], now: datetime, tz, started_at: dateti
         phase, since = "offline", None
     else:
         state, _attrs, changed = hatch
-        playing = state == "playing" or (now - changed) < timedelta(minutes=2)
         restamped = started_at is not None and abs((changed - started_at).total_seconds()) < 180
+        # idle for under 2 min is a dropout, unless that "change" is only the restart re-stamp
+        playing = state == "playing" or (not restamped and (now - changed) < timedelta(minutes=2))
         if playing and bedtime:
             phase, since = "asleep", bedtime
         elif playing:
