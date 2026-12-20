@@ -10,9 +10,19 @@ It starts empty. Nothing is set in YAML and no entity is built in: every card is
 2. Restart Home Assistant.
 3. Settings → Devices & services → Add integration → **Home Glance**.
 
-## Add cards
+## Arrange cards: the Glance panel
 
-Settings → Devices & services → Home Glance → **Configure**.
+Home Glance adds a **Glance** page to the sidebar (admins only). It draws your three widgets side by side with live values:
+
+- **S / M / L** shows what each widget displays at that size: small holds 1 tile, medium 2, large a row of 3 chips over 4 tiles. Cards that don't fit wait, faded, under the widget.
+- **Drag** a card between widgets, onto the shelf, or before another card. On a phone, tap a card and pick its widget in the sheet.
+- **The shelf** holds cards that are on no widget (widget `Off`): kept, but not sent in the feed.
+- **Tap a card** to edit its entity, attribute, subtract, label, widget, shape (**Tile** or **Chip**) and order. **+** adds a card.
+- Nothing changes until you press **Save**.
+
+## Add cards in Configure
+
+The same cards can also be edited in Settings → Devices & services → Home Glance → **Configure**.
 
 - **Card from one entity:** a key, an entity, and optionally an attribute (for example `current_temperature`) and a label.
 - **Card that counts entities:** a key, several entities and the state to count (for example lights that are `on`).
@@ -20,7 +30,7 @@ Settings → Devices & services → Home Glance → **Configure**.
 
 The key is the name the widget reads: lowercase letters, digits and `_`.
 
-**Widget page** (1, 2 or 3) says which Home Glance widget shows the card. Stack the three widgets in an iOS Smart Stack to swipe between them. Cards show in the order you add them; each widget size shows as many as fit.
+**Widget** (1, 2 or 3, or 0 for off) says which Home Glance widget shows the card. Stack the three widgets in an iOS Smart Stack to swipe between them. **Shape** is `tile` (a square with a drawing) or `chip` (a small pill in the large widget's top row).
 
 ## The feed
 
@@ -30,14 +40,14 @@ The key is the name the widget reads: lowercase letters, digits and `_`.
 {
   "at": "2026-12-20T02:20:28+00:00",
   "cards": {
-    "inside": { "label": "Inside", "value": 71.2, "unit": null, "available": true, "changed": "…" },
-    "lights": { "label": "Lights", "value": 1, "of": 2, "available": true }
+    "inside": { "label": "Inside", "value": 71.2, "unit": null, "available": true, "changed": "…", "page": 1, "shape": "chip" },
+    "lights": { "label": "Lights", "value": 1, "of": 2, "available": true, "page": 1, "shape": "tile" }
   },
   "pages": { "1": ["inside", "lights"], "2": [], "3": [] }
 }
 ```
 
-Numeric states come back as numbers. Entity IDs are never included.
+Numeric states come back as numbers. Entity IDs are never included, and cards set to off are left out. Each page lists its cards in order; a widget shows its first chip-shaped cards in the top row and its tile-shaped cards below.
 
 ## Turn it on and off
 

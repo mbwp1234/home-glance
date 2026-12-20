@@ -31,10 +31,14 @@ from .const import (
     CONF_LABEL,
     CONF_MATCH,
     CONF_PAGE,
+    CONF_SHAPE,
     CONF_SUBTRACT,
     DOMAIN,
     MAX_PAGES,
     KEY_PATTERN,
+    PAGE_OFF,
+    SHAPE_TILE,
+    SHAPES,
     KIND_COUNT,
     KIND_ENTITY,
 )
@@ -48,7 +52,8 @@ def _entity_schema(with_key: bool) -> vol.Schema:
     fields[vol.Optional(CONF_ATTRIBUTE)] = TextSelector()
     fields[vol.Optional(CONF_SUBTRACT)] = NumberSelector(NumberSelectorConfig(mode=NumberSelectorMode.BOX, step="any"))
     fields[vol.Optional(CONF_LABEL)] = TextSelector()
-    fields[vol.Required(CONF_PAGE, default=1)] = NumberSelector(NumberSelectorConfig(min=1, max=MAX_PAGES, step=1, mode=NumberSelectorMode.BOX))
+    fields[vol.Required(CONF_PAGE, default=1)] = NumberSelector(NumberSelectorConfig(min=PAGE_OFF, max=MAX_PAGES, step=1, mode=NumberSelectorMode.BOX))
+    fields[vol.Required(CONF_SHAPE, default=SHAPE_TILE)] = SelectSelector(SelectSelectorConfig(options=list(SHAPES), translation_key="shape", mode=SelectSelectorMode.LIST))
     return vol.Schema(fields)
 
 
@@ -59,7 +64,8 @@ def _count_schema(with_key: bool) -> vol.Schema:
     fields[vol.Required(CONF_ENTITIES)] = EntitySelector(EntitySelectorConfig(multiple=True))
     fields[vol.Required(CONF_MATCH, default="on")] = TextSelector()
     fields[vol.Optional(CONF_LABEL)] = TextSelector()
-    fields[vol.Required(CONF_PAGE, default=1)] = NumberSelector(NumberSelectorConfig(min=1, max=MAX_PAGES, step=1, mode=NumberSelectorMode.BOX))
+    fields[vol.Required(CONF_PAGE, default=1)] = NumberSelector(NumberSelectorConfig(min=PAGE_OFF, max=MAX_PAGES, step=1, mode=NumberSelectorMode.BOX))
+    fields[vol.Required(CONF_SHAPE, default=SHAPE_TILE)] = SelectSelector(SelectSelectorConfig(options=list(SHAPES), translation_key="shape", mode=SelectSelectorMode.LIST))
     return vol.Schema(fields)
 
 

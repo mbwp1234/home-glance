@@ -30,14 +30,16 @@
           "attribute": "Attribute (optional)",
           "subtract": "Subtract (optional)",
           "label": "Label (optional)",
-          "page": "Widget page"
+          "page": "Widget",
+          "shape": "Shape"
         },
         "data_description": {
           "key": "The name the widget reads, such as lake or array. Lowercase letters, digits and _ only.",
           "attribute": "Leave empty to use the state. For example current_temperature on a climate entity.",
           "label": "Text shown under the value. Defaults to the entity's name.",
           "subtract": "Taken off a numeric value before it is sent, such as a full-pond level, so the card shows the difference.",
-          "page": "Which Home Glance widget shows this card: 1, 2 or 3. Cards show in the order you add them."
+          "page": "Which Home Glance widget shows this card: 1, 2 or 3, or 0 to keep it but show it on none. The Glance panel in the sidebar arranges them visually.",
+          "shape": "Tile is a square with a drawing. Chip is a small pill in the row across the top of the large widget."
         }
       },
       "add_count": {
@@ -48,11 +50,13 @@
           "entities": "Entities",
           "match": "State to count",
           "label": "Label (optional)",
-          "page": "Widget page"
+          "page": "Widget",
+          "shape": "Shape"
         },
         "data_description": {
           "key": "The name the widget reads, such as lights. Lowercase letters, digits and _ only.",
-          "page": "Which Home Glance widget shows this card: 1, 2 or 3. Cards show in the order you add them."
+          "page": "Which Home Glance widget shows this card: 1, 2 or 3, or 0 to keep it but show it on none. The Glance panel in the sidebar arranges them visually.",
+          "shape": "Tile is a square with a drawing. Chip is a small pill in the row across the top of the large widget."
         }
       },
       "edit": {
@@ -68,11 +72,13 @@
           "attribute": "Attribute (optional)",
           "subtract": "Subtract (optional)",
           "label": "Label (optional)",
-          "page": "Widget page"
+          "page": "Widget",
+          "shape": "Shape"
         },
         "data_description": {
           "subtract": "Taken off a numeric value before it is sent, such as a full-pond level, so the card shows the difference.",
-          "page": "Which Home Glance widget shows this card: 1, 2 or 3. Cards show in the order you add them."
+          "page": "Which Home Glance widget shows this card: 1, 2 or 3, or 0 to keep it but show it on none. The Glance panel in the sidebar arranges them visually.",
+          "shape": "Tile is a square with a drawing. Chip is a small pill in the row across the top of the large widget."
         }
       },
       "edit_count": {
@@ -81,10 +87,12 @@
           "entities": "Entities",
           "match": "State to count",
           "label": "Label (optional)",
-          "page": "Widget page"
+          "page": "Widget",
+          "shape": "Shape"
         },
         "data_description": {
-          "page": "Which Home Glance widget shows this card: 1, 2 or 3. Cards show in the order you add them."
+          "page": "Which Home Glance widget shows this card: 1, 2 or 3, or 0 to keep it but show it on none. The Glance panel in the sidebar arranges them visually.",
+          "shape": "Tile is a square with a drawing. Chip is a small pill in the row across the top of the large widget."
         }
       },
       "remove": {
@@ -103,6 +111,14 @@
     "switch": {
       "feed": {
         "name": "Feed"
+      }
+    }
+  },
+  "selector": {
+    "shape": {
+      "options": {
+        "tile": "Tile",
+        "chip": "Chip"
       }
     }
   }

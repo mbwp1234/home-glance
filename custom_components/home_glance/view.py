@@ -22,9 +22,13 @@ from .const import (
     CONF_LABEL,
     CONF_MATCH,
     CONF_PAGE,
+    CONF_SHAPE,
     CONF_SUBTRACT,
     DOMAIN,
     MAX_PAGES,
+    PAGE_OFF,
+    SHAPE_TILE,
+    SHAPES,
     FEED_URL,
     KIND_COUNT,
 )
@@ -80,6 +84,18 @@ def _card(hass: HomeAssistant, card: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def card_page(card: dict[str, Any]) -> int:
+    """The widget a card is on: 1-3, or 0 for Off. A card saved before pages existed is on 1."""
+    raw = card.get(CONF_PAGE)
+    if raw is None:
+        return 1
+    try:
+        page = int(raw)
+    except (TypeError, ValueError):
+        return 1
+    return page if PAGE_OFF <= page <= MAX_PAGES else 1
+
+
 class HomeGlanceView(HomeAssistantView):
     """GET the snapshot. No login: share it only on networks you trust."""
 
@@ -107,8 +123,11 @@ class HomeGlanceView(HomeAssistantView):
             key = card.get(CONF_KEY)
             if not key:
                 continue
-            page = min(MAX_PAGES, max(1, int(card.get(CONF_PAGE) or 1)))
-            cards[key] = {**_card(hass, card), "page": page}
+            page = card_page(card)
+            if page == PAGE_OFF:
+                continue  # configured but on no widget: not sent
+            shape = card.get(CONF_SHAPE) if card.get(CONF_SHAPE) in SHAPES else SHAPE_TILE
+            cards[key] = {**_card(hass, card), "page": page, "shape": shape}
             pages[str(page)].append(key)
         # "pages" keeps the order set in the integration's options: widget N shows pages["N"].
         return self._no_store(self.json({"at": dt_util.utcnow().isoformat(), "cards": cards, "pages": pages}))

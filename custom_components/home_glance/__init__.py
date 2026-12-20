@@ -12,9 +12,12 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
+from homeassistant.loader import async_get_integration
 
-from .const import DATA_VIEW_REGISTERED, DOMAIN
+from .const import DATA_VIEW_REGISTERED, DATA_WS_REGISTERED, DOMAIN
+from .panel import async_register_panel, async_remove_panel
 from .view import HomeGlanceView
+from .websocket import async_register as async_register_ws
 
 PLATFORMS: list[Platform] = [Platform.SWITCH]
 
@@ -40,6 +43,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomeGlanceConfigEntry) -
     if not hass.data.get(DATA_VIEW_REGISTERED):
         hass.http.register_view(HomeGlanceView())
         hass.data[DATA_VIEW_REGISTERED] = True
+    if not hass.data.get(DATA_WS_REGISTERED):
+        async_register_ws(hass)
+        hass.data[DATA_WS_REGISTERED] = True
+
+    integration = await async_get_integration(hass, DOMAIN)
+    await async_register_panel(hass, str(integration.version or "0"))
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
@@ -47,4 +56,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomeGlanceConfigEntry) -
 
 async def async_unload_entry(hass: HomeAssistant, entry: HomeGlanceConfigEntry) -> bool:
     """Unload a config entry."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unloaded:
+        async_remove_panel(hass)
+    return unloaded
