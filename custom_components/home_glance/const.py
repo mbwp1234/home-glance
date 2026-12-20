@@ -20,6 +20,17 @@ SHAPE_TILE = "tile"
 SHAPE_CHIP = "chip"
 SHAPES = (SHAPE_TILE, SHAPE_CHIP)
 
+CONF_ICON = "icon"
+CONF_MIN = "min"
+CONF_MAX = "max"
+CONF_WARN_ABOVE = "warn_above"
+CONF_WARN_BELOW = "warn_below"
+CONF_WARN_NOT = "warn_not"
+CONF_SPARK = "spark_days"
+SPARK_DAYS = (0, 7, 30)
+CONF_BLOCKS = "blocks"
+DATA_STARTED = f"home_glance_started"
+
 KIND_ENTITY = "entity"
 KIND_COUNT = "count"
 
