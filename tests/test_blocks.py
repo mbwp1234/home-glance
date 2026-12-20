@@ -32,6 +32,20 @@ j = b.joel(world(), CFG, NOW, TZ, NOW - timedelta(minutes=72, seconds=30))
 check("restart re-stamp -> no timer", j["phase"] == "awake" and j["since"] is None)
 j = b.joel(world(hatch=("idle", {}, NOW - timedelta(seconds=40))), CFG, NOW, TZ, NOW - timedelta(seconds=50))
 check("idle just after restart is awake, not a dropout", j["phase"] == "awake" and j["since"] is None)
+H = lambda *r: [(st, NOW - timedelta(minutes=m)) for st, m in r]
+# restart re-stamped the live state; the recorder still says the Hatch stopped 178 min ago
+rows = H(("playing", 900), ("idle", 178), ("idle", 120))
+j = b.joel(world(hatch=("idle", {}, NOW - timedelta(minutes=120))), CFG, NOW, TZ, NOW - timedelta(minutes=120, seconds=20), rows)
+check("awake timer from recorder across a restart", j["phase"] == "awake" and j["since"] == (NOW - timedelta(minutes=178)).isoformat())
+# a 5-minute dropout inside a nap does not end it
+rows = H(("playing", 100), ("idle", 60), ("playing", 55), ("idle", 30))
+check("dropout merged into the nap", b.hatch_spans(rows) == [[NOW - timedelta(minutes=100), NOW - timedelta(minutes=30)]])
+j = b.joel(world(hatch=("idle", {}, NOW - timedelta(minutes=30))), CFG, NOW, TZ, None, rows)
+check("awake from the merged end", j["since"] == (NOW - timedelta(minutes=30)).isoformat())
+# nap running: since is the run's start, not a re-stamp
+rows = H(("idle", 300), ("playing", 40), ("playing", 10))
+j = b.joel(world(hatch=("playing", {}, NOW - timedelta(minutes=10))), CFG, NOW, TZ, NOW - timedelta(minutes=10, seconds=5), rows)
+check("nap timer from recorder start", j["phase"] == "nap" and j["since"] == (NOW - timedelta(minutes=40)).isoformat())
 j = b.joel(world(hatch=("unavailable", {}, NOW)), CFG, NOW, TZ, None)
 check("offline", j["phase"] == "offline" and j["since"] is None)
 bed = (NOW - timedelta(hours=2)).astimezone(TZ).strftime("%Y-%m-%d %H:%M:%S")

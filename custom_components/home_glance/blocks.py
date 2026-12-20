@@ -61,7 +61,23 @@ def _is_night_hour(hour: int) -> bool:
     return hour >= 18 or hour < 5
 
 
-def joel(get: Getter, cfg: dict[str, str], now: datetime, tz, started_at: datetime | None) -> dict[str, Any]:
+def hatch_spans(rows: list[tuple[str, datetime]], merge: timedelta = timedelta(minutes=20)) -> list[list]:
+    """Playing runs from recorder rows (state, changed), oldest first; a gap under `merge` joins two runs.
+    The same rule as the card's psNurserySessions merge_gap_min. An open run has end None.
+    A restart writes a second row of the same state: it is not a change, so it neither ends nor starts a run."""
+    out: list[list] = []
+    for i, (state, at) in enumerate(rows):
+        if state != "playing" or (i and rows[i - 1][0] == "playing"):
+            continue
+        end = next((t for st, t in rows[i + 1:] if st != "playing"), None)
+        if out and out[-1][1] is not None and at - out[-1][1] < merge:
+            out[-1][1] = end
+        else:
+            out.append([at, end])
+    return out
+
+
+def joel(get: Getter, cfg: dict[str, str], now: datetime, tz, started_at: datetime | None, history: list | None = None) -> dict[str, Any]:
     """Phase, timer start, last night, average and the last 7 nights. Rules: the ios-widgets-v2 handoff, section 3.2."""
 
     def st(key: str):
@@ -119,12 +135,16 @@ def joel(get: Getter, cfg: dict[str, str], now: datetime, tz, started_at: dateti
         restamped = started_at is not None and abs((changed - started_at).total_seconds()) < 180
         # idle for under 2 min is a dropout, unless that "change" is only the restart re-stamp
         playing = state == "playing" or (not restamped and (now - changed) < timedelta(minutes=2))
+        # The recorder knows when the Hatch really stopped or started, also across a restart; the live state only knows its last stamp.
+        spans = hatch_spans(history) if history else []
+        open_start = spans[-1][0] if spans and spans[-1][1] is None else None
+        last_end = next((e for _s, e in reversed(spans) if e is not None), None)
         if playing and bedtime:
             phase, since = "asleep", bedtime
         elif playing:
-            phase, since = "nap", None if restamped else changed
+            phase, since = "nap", open_start or (None if restamped else changed)
         else:
-            phase, since = "awake", None if restamped else changed
+            phase, since = "awake", last_end or (None if restamped else changed)
 
     asleep_hist = csv_ints(st("asleep_history")[0] if st("asleep_history") else "")[-7:]
     wake_hist = csv_ints(st("wakeups_history")[0] if st("wakeups_history") else "")[-7:]
