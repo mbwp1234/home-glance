@@ -62,6 +62,20 @@ check("door chatter dropped", b.door_opens([("on", T0), ("off", T0 + timedelta(s
 # no door rows: the Hatch start, as before
 j = b.joel(world(hatch=("playing", {}, T0)), CFG, NOW, TZ, None, hrows, None)
 check("no door history: Hatch start", j["since"] == T0.isoformat())
+# naps: NOW is 08:32 local, so the naps run at N2 = 13:32; a nap this morning 10:04-10:58, settled 10:17
+L = lambda h, m, dd=0: (NOW.astimezone(TZ).replace(hour=h, minute=m, second=0, microsecond=0) - timedelta(days=dd)).astimezone(timezone.utc)
+hr = [("idle", L(6, 0, 3)), ("playing", L(10, 4)), ("idle", L(10, 58)), ("playing", L(19, 0, 1)), ("idle", L(6, 30))]
+dr = [("on", L(10, 17)), ("off", L(10, 17) + timedelta(seconds=7))]
+N2 = NOW + timedelta(hours=5)
+nb = b.naps_by_day(hr, b.door_opens(dr), "", set(), N2, TZ)
+check("naps: 7 days, today last", len(nb) == 7 and nb[-1]["naps"] == [[10 * 60 + 4, 40]])
+check("naps: the night is not a nap", all(not d["naps"] for d in nb[:-1]))
+# a hand-logged nap yesterday 14:00 for 60, and an away day with nothing
+mk = int(L(14, 0, 1).timestamp() // 60)
+away_key = (NOW.astimezone(TZ) - timedelta(days=2)).strftime("%Y%m%d")
+nb = b.naps_by_day(hr, b.door_opens(dr), f"{mk}~60~p", {away_key}, N2, TZ)
+check("naps: logged nap counts", nb[-2]["naps"] == [[14 * 60, 60]])
+check("naps: away day says away", nb[-3]["away"] is True and nb[-3]["naps"] == [])
 j = b.joel(world(hatch=("unavailable", {}, NOW)), CFG, NOW, TZ, None)
 check("offline", j["phase"] == "offline" and j["since"] is None)
 bed = (NOW - timedelta(hours=2)).astimezone(TZ).strftime("%Y-%m-%d %H:%M:%S")
