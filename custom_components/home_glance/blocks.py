@@ -115,6 +115,58 @@ def settled_at(start: datetime, opens: list, kind: str) -> datetime | None:
     return settled
 
 
+
+NAP_MERGE = timedelta(minutes=5)       # the card's nap merge_gap_min
+NAP_MIN = timedelta(minutes=8)         # nap min_session_min
+
+
+def naps_by_day(rows: list | None, opens: list | None, manual: str, away: set[str], now: datetime, tz, days: int = 7) -> list[dict[str, Any]]:
+    """The last `days` days, oldest first, today last: each day's naps as [start minute of the day, asleep minutes].
+    A nap is a Hatch session starting between 05:00 and 18:00 (the card's night_after_hour), runs joined across a
+    gap under 5 min, dropped under 8 min unless still running; asleep runs from when they left him (settled_at).
+    A hand-logged nap (`start~dur~p`, start in epoch minutes, dur `a` while running) supersedes a Hatch nap it overlaps.
+    An away day carries no naps and says so: none is not zero."""
+    today = _local(now, tz).date()
+    first = today - timedelta(days=days - 1)
+    found: list[tuple[datetime, datetime | None, datetime | None]] = []  # start, settled, end
+    for start, end in (hatch_spans(sorted(rows, key=lambda r: r[1]), NAP_MERGE) if rows else []):
+        loc = _local(start, tz)
+        if _is_night_hour(loc.hour) or loc.date() < first:
+            continue
+        if end is not None and end - start < NAP_MIN:
+            continue
+        settled = settled_at(start, opens, "nap") if opens is not None else start
+        found.append((start, settled, end))
+    logged = []
+    for part in str(manual or "").split("|"):
+        bits = part.split("~")
+        if len(bits) < 2 or not bits[0].isdigit() or "n" in bits[2:]:
+            continue
+        start = datetime.fromtimestamp(int(bits[0]) * 60, timezone.utc)
+        loc = _local(start, tz)
+        if loc.date() < first or ("p" not in bits[2:] and _is_night_hour(loc.hour)):
+            continue
+        end = None if bits[1] == "a" else start + timedelta(minutes=int(bits[1])) if bits[1].isdigit() else None
+        if end is None and bits[1] != "a":
+            continue
+        logged.append((start, start, end))
+    for ls, _x, le in logged:
+        found = [f for f in found if not (f[0] < (le or now) and (f[2] or now) > ls)]
+    out = []
+    for i in range(days):
+        d = first + timedelta(days=i)
+        key = d.strftime("%Y%m%d")
+        items = []
+        for start, settled, end in sorted(found + logged):
+            loc = _local(start, tz)
+            if loc.date() != d:
+                continue
+            asleep = None if settled is None else max(0, int(((end or now) - settled).total_seconds() // 60))
+            items.append([loc.hour * 60 + loc.minute, asleep])
+        out.append({"d": DAYS[d.weekday()], "away": key in away and not items, "naps": items})
+    return out
+
+
 def joel(get: Getter, cfg: dict[str, str], now: datetime, tz, started_at: datetime | None, history: list | None = None, door: list | None = None) -> dict[str, Any]:
     """Phase, timer start, last night, average and the last 7 nights. Rules: the ios-widgets-v2 handoff, section 3.2."""
 
@@ -211,6 +263,8 @@ def joel(get: Getter, cfg: dict[str, str], now: datetime, tz, started_at: dateti
         "avg": int(round(num(avg[0]))) if avg and num(avg[0]) is not None else None,
         "nights": nights,
         "nursery": round(nv, 1) if nv is not None else None,
+        "naps": naps_by_day(history, door_opens(door) if door else None, man[0] if man and man[0] not in UNAVAILABLE else "",
+                            set(str(away[0]).split("|")) if away and away[0] not in UNAVAILABLE else set(), now, tz),
     }
 
 
