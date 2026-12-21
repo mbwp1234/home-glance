@@ -220,8 +220,9 @@ class HomeGlanceView(HomeAssistantView):
         get = _getter(hass)
         tz = dt_util.get_default_time_zone()
         if extra.get("baby"):
-            rows = await _hatch_rows(hass, extra["baby"]["hatch"]) if extra["baby"].get("hatch") else None
-            door = await _hatch_rows(hass, extra["baby"]["door"]) if extra["baby"].get("door") else None
+            # 8 days: the awake timer needs the last stop, the naps view the week
+            rows = await _hatch_rows(hass, extra["baby"]["hatch"], 8 * 24) if extra["baby"].get("hatch") else None
+            door = await _hatch_rows(hass, extra["baby"]["door"], 8 * 24) if extra["baby"].get("door") else None
             body["baby"] = blocks.baby(get, extra["baby"], dt_util.utcnow(), tz, hass.data.get(DATA_STARTED), rows, door)
         if extra.get("house"):
             cfg = extra["house"]
