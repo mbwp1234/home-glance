@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 from http import HTTPStatus
+import io
 from pathlib import Path
 
 from aiohttp import web
+from PIL import Image
 
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.config_entries import ConfigEntryState
@@ -14,7 +17,8 @@ from homeassistant.core import HomeAssistant
 from .const import CONF_BLOCKS, DOMAIN, PICTURE_URL
 from .view import KEY_HASS
 
-MAX_BYTES = 2_000_000
+MAX_BYTES = 4_000_000
+MAX_SIDE = 640  # a widget has little memory, and draws a picture small
 HEADS = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")
 
 
@@ -27,6 +31,24 @@ def find(listed: str, base: Path = Path("/media")) -> Path | None:
         with path.open("rb") as f:
             return path if f.read(8).startswith(HEADS) else None
     except OSError:
+        return None
+
+
+@lru_cache(maxsize=8)
+def _shrink(path: Path, _changed: int) -> bytes:
+    with Image.open(path) as im:
+        im.thumbnail((MAX_SIDE, MAX_SIDE))
+        out = io.BytesIO()
+        im.convert("RGBA").save(out, "PNG", optimize=True)
+    return out.getvalue()
+
+
+def small(listed: str) -> bytes | None:
+    """The listed picture as a small PNG. None if it is missing or no picture."""
+    path = find(listed)
+    try:
+        return _shrink(path, path.stat().st_mtime_ns) if path else None
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
         return None
 
 
@@ -43,7 +65,7 @@ class HomeGlancePictureView(HomeAssistantView):
         if entry is None or entry.runtime_data.paused:
             return web.Response(status=HTTPStatus.NOT_FOUND)
         listed = ((entry.options.get(CONF_BLOCKS) or {}).get("pictures") or {}).get(key)
-        path = await hass.async_add_executor_job(find, listed) if listed else None
-        if path is None:
+        body = await hass.async_add_executor_job(small, listed) if listed else None
+        if body is None:
             return web.Response(status=HTTPStatus.NOT_FOUND)
-        return web.FileResponse(path, headers={"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"})
+        return web.Response(body=body, content_type="image/png", headers={"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"})
