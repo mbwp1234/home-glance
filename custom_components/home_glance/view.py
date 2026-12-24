@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from http import HTTPStatus
 from datetime import timedelta
+from functools import lru_cache
 from typing import Any
 
 from aiohttp import web
@@ -13,7 +14,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
-from . import blocks
+from . import blocks, svgart
 from .const import (
     CONF_BLOCKS,
     CONF_ICON,
@@ -47,6 +48,7 @@ except ImportError:  # pragma: no cover
     KEY_HASS = "hass"
 
 UNAVAILABLE = ("unavailable", "unknown")
+DISH_COLORS = {"*": "#f08a3c", "flame": "#f08a3c", "panel": "#fffaf2", "ink": "#2b2320", "muted": "#8a7f78", "h4": "#ef8f7c"}
 
 
 def _number(raw: Any) -> Any:
@@ -123,7 +125,7 @@ async def _hatch_rows(hass: HomeAssistant, eid: str, hours: int = 24) -> list | 
         return None
 
 
-async def _means(hass: HomeAssistant, ids: list[str], hours: int, period: str) -> dict[str, list[Any]]:
+async def _means(hass: HomeAssistant, ids: list[str], hours: int, period: str, digits: int = 1) -> dict[str, list[Any]]:
     """Recorder statistics means, oldest first, one slot per period; None where the recorder has no row."""
     if not ids:
         return {}
@@ -150,9 +152,14 @@ async def _means(hass: HomeAssistant, ids: list[str], hours: int, period: str) -
             t = dt_util.utc_from_timestamp(t) if isinstance(t, (int, float)) else t
             i = int((t - start).total_seconds() // step.total_seconds())
             if 0 <= i < slots and row.get("mean") is not None:
-                series[i] = round(float(row["mean"]), 1)
+                series[i] = round(float(row["mean"]), digits)
         out[eid] = series if any(x is not None for x in series) else None
     return out
+
+
+@lru_cache(maxsize=4)
+def _dish(svg: str) -> list[dict[str, Any]] | None:
+    return svgart.shapes(svg, DISH_COLORS)
 
 
 def _getter(hass: HomeAssistant):
@@ -230,6 +237,17 @@ class HomeGlanceView(HomeAssistantView):
             if cfg.get("outside"):
                 ids.append(cfg["outside"])
             body["house"] = blocks.house(get, cfg, await _means(hass, ids, 24, "hour"))
+        if extra.get("dinner"):
+            body["dinner"] = blocks.dinner(get, extra["dinner"], lambda svg: _dish(svg) if isinstance(svg, str) else None)
+        if extra.get("lake"):
+            level = extra["lake"]["level"]
+            body["lake"] = blocks.lake(get, extra["lake"], (await _means(hass, [level], 364 * 24, "day", 2)).get(level))
+        if extra.get("vacuum"):
+            body["vacuum"] = blocks.vacuum(get, extra["vacuum"])
+        if extra.get("disks"):
+            body["disks"] = blocks.disks(get, extra["disks"])
+        if extra.get("lights"):
+            body["lights"] = blocks.lights(get, extra["lights"], dt_util.now().date(), entry.runtime_data.lights_on)
         return self._no_store(self.json(body))
 
     @staticmethod

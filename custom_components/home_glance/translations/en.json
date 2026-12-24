@@ -111,6 +111,9 @@
     "switch": {
       "feed": {
         "name": "Feed"
+      },
+      "lights": {
+        "name": "Light buttons"
       }
     }
   },
