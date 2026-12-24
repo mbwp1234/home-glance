@@ -204,6 +204,7 @@ BLOCKS_SCHEMA = vol.Schema({
     vol.Optional("lake"): vol.Any(None, vol.Schema({vol.Required("level"): ENTITY, vol.Required("full"): vol.Coerce(float)})),
     vol.Optional("vacuum"): vol.Any(None, vol.Schema({vol.Optional(k): ENTITY for k in (*VACUUM_NUMBERS, "last")})),
     vol.Optional("disks"): vol.Any(None, vol.All([{vol.Required("l"): vol.All(str, vol.Length(1, 12)), vol.Required("e"): ENTITY}], vol.Length(1, 8))),
+    vol.Optional("pictures"): vol.Any(None, vol.All({vol.Match(KEY_PATTERN): vol.Match(r"^/media/(?!.*\.\.)[\w ./-]+\.(png|jpe?g)$")}, vol.Length(1, 8))),
     vol.Optional("lights"): vol.Any(None, vol.Schema({
         vol.Required("groups"): vol.All([{
             vol.Required("k"): vol.All(vol.Match(KEY_PATTERN), vol.NotIn(["all"])),
@@ -265,10 +266,34 @@ def ws_save(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg
     connection.send_result(msg["id"], {"cards": [_for_panel(c) for c in cards]})
 
 
+@websocket_api.websocket_command({vol.Required("type"): "home_glance/save_card", vol.Required("card"): dict})
+@websocket_api.require_admin
+@callback
+def ws_save_card(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Add one card, or replace the card that has its key. The other cards stay as they are."""
+    entry = _entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_loaded", "Home Glance is not running")
+        return
+    old = [_for_panel(c) for c in entry.options.get(CONF_CARDS, [])]
+    key = msg["card"].get("key")
+    new = [msg["card"] if c["key"] == key else c for c in old]
+    if not any(c["key"] == key for c in old):
+        new.append(msg["card"])
+    try:
+        cards = clean_cards(new)
+    except CardError as err:
+        connection.send_error(msg["id"], "invalid_card", str(err))
+        return
+    hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_CARDS: cards})
+    connection.send_result(msg["id"], {"count": len(cards)})
+
+
 @callback
 def async_register(hass: HomeAssistant) -> None:
     """Register the commands. Called once per run."""
     websocket_api.async_register_command(hass, ws_config)
     websocket_api.async_register_command(hass, ws_save)
+    websocket_api.async_register_command(hass, ws_save_card)
     websocket_api.async_register_command(hass, ws_save_blocks)
     websocket_api.async_register_command(hass, ws_light_refusals)

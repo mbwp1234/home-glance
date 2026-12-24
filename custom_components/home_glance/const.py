@@ -36,6 +36,7 @@ KIND_COUNT = "count"
 
 FEED_URL = "/api/home_glance/feed.json"
 LIGHTS_URL = "/api/home_glance/lights"
+PICTURE_URL = "/api/home_glance/picture/{key}"
 DATA_VIEW_REGISTERED = f"{DOMAIN}_view_registered"
 DATA_WS_REGISTERED = f"{DOMAIN}_ws_registered"
 DATA_STATIC_REGISTERED = f"{DOMAIN}_static_registered"
