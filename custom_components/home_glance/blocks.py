@@ -298,3 +298,126 @@ def house(get: Getter, cfg: dict[str, Any], h24: dict[str, list[float | None]]) 
         "outside_h24": h24.get(out_id) if out_id else None,
         "floors": floors,
     }
+
+
+# --- 0.6.0: dinner, lake, vacuum, disks, lights ---------------------------------------------------
+
+def _state(get: Getter, eid: str | None) -> str | None:
+    s = get(eid) if eid else None
+    return None if s is None or s[0] in UNAVAILABLE or s[0] == "" else s[0]
+
+
+def _attrs(get: Getter, eid: str | None) -> dict[str, Any]:
+    s = get(eid) if eid else None
+    return s[1] if s else {}
+
+
+def _text(raw: Any, limit: int = 80) -> str | None:
+    return str(raw)[:limit] if raw not in (None, "", *UNAVAILABLE) else None
+
+
+def dinner(get: Getter, cfg: dict[str, Any], art: Callable[[Any], Any]) -> dict[str, Any]:
+    """Tonight's dish with its drawing, and tomorrow's. `art` turns the sensor's SVG into shapes, or None."""
+    a, b = _attrs(get, cfg.get("tonight")), _attrs(get, cfg.get("tomorrow"))
+    name = _text(_state(get, cfg.get("tonight")))
+    return {
+        "name": name,
+        "short": _text(a.get("short")),
+        "time": _text(a.get("time"), 20),
+        "cooked": a.get("cooked") is True,
+        "art": art(a.get("svg")) if name else None,
+        "tomorrow": {"name": _text(_state(get, cfg.get("tomorrow"))), "short": _text(b.get("short")), "time": _text(b.get("time"), 20)},
+    }
+
+
+def weekly(series: list[Any] | None) -> list[float | None]:
+    """Means of whole weeks, oldest first, ending with the newest day. A week with no reading stays None."""
+    out: list[float | None] = []
+    days = list(series or [])
+    for end in range(len(days), 6, -7):
+        got = [x for x in days[end - 7:end] if x is not None]
+        out.append(round(sum(got) / len(got), 2) if got else None)
+    return out[::-1]
+
+
+def lake(get: Getter, cfg: dict[str, Any], daily: list[Any] | None) -> dict[str, Any]:
+    """The level now, and its daily means for a month and weekly means for a year."""
+    now = num(_state(get, cfg.get("level")))
+    return {"now": round(now, 2) if now is not None else None, "full": num(cfg.get("full")),
+            "month": list(daily or [])[-30:], "year": weekly(daily)}
+
+
+def vacuum(get: Getter, cfg: dict[str, Any]) -> dict[str, Any]:
+    """Numbers of the vacuum's page. Each is None when its sensor says nothing."""
+    out: dict[str, Any] = {k: num(_state(get, cfg.get(k))) for k in VACUUM_NUMBERS}
+    out["last"] = _state(get, cfg.get("last"))
+    return out
+
+
+VACUUM_NUMBERS = ("area", "minutes", "filter", "brush", "side", "battery")
+
+
+def disks(get: Getter, cfg: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each disk's percent used, with the free and total size the server reports."""
+    out = []
+    for d in cfg:
+        a, pct = _attrs(get, d.get("e")), num(_state(get, d.get("e")))
+        out.append({"l": d.get("l"), "pct": round(pct, 1) if pct is not None else None,
+                    "free": _text(a.get("free_size"), 16), "total": _text(a.get("total_size"), 16)})
+    return out
+
+
+def in_season(season: Any, today: Any) -> bool:
+    """`season` is ["MM-DD", "MM-DD"], both days included; it may run over New Year. None: all year."""
+    if not season:
+        return True
+    a, b, now = season[0], season[1], today.strftime("%m-%d")
+    return a <= now <= b if a <= b else now >= a or now <= b
+
+
+def lights(get: Getter, cfg: dict[str, Any], today: Any, control: bool) -> dict[str, Any]:
+    """The light groups that are in season. `on` is None when the group does not answer."""
+    groups = []
+    for g in cfg.get("groups") or []:
+        if not in_season(g.get("season"), today):
+            continue
+        s = _state(get, g.get("e"))
+        groups.append({"k": g["k"], "l": g["l"], "on": s == "on" if s in ("on", "off") else None, **({"season": True} if g.get("season") else {})})
+    return {"groups": groups, "control": control}
+
+
+def light_refusal(cfg: dict[str, Any] | None, enabled: bool, peer: str | None, headers: Any, cloud: bool) -> str | None:
+    """Why this request may not switch a light, or None when it may.
+
+    `peer` is the address of the socket itself, never one from a header. Only the reverse proxy on this machine may
+    speak for a device, since anyone who reaches the port directly could write any header. Tailscale Serve sets
+    X-Forwarded-For itself and drops what the caller sent.
+    """
+    if not enabled:
+        return "off"
+    if not cfg or not cfg.get("groups") or not cfg.get("devices") or not cfg.get("proxy"):
+        return "not set up"
+    if cloud:
+        return "cloud"
+    if peer != cfg["proxy"]:
+        return "not through the proxy"
+    seen = headers.getall("X-Forwarded-For", [])
+    if len(seen) != 1 or seen[0].strip() not in cfg["devices"]:
+        return "device"
+    # A web page open on the right device must not be able to send this either.
+    if any(h in headers for h in ("Origin", "Sec-Fetch-Site", "Sec-Fetch-Mode")):
+        return "browser"
+    if headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json":
+        return "content type"
+    return None
+
+
+def light_order(cfg: dict[str, Any], body: Any, today: Any) -> tuple[list[str], bool] | None:
+    """(entities, on) of a well-formed order: one known group on or off, or all of them off. Else None."""
+    if not isinstance(body, dict) or set(body) != {"group", "on"} or not isinstance(body["on"], bool) or not isinstance(body["group"], str):
+        return None
+    shown = [g for g in cfg.get("groups") or [] if in_season(g.get("season"), today)]
+    if body["group"] == "all":
+        return ([g["e"] for g in shown], False) if shown and not body["on"] else None
+    hit = [g["e"] for g in shown if g["k"] == body["group"]]
+    return (hit, body["on"]) if hit else None
