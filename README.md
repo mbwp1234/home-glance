@@ -74,3 +74,22 @@ Two optional blocks are set with `home_glance/save_blocks` and appear at the top
 - `house`: thermostat reading/goal/mode, outside, and rooms per floor, each with 24 hourly means (`h24`).
 
 No entity id is ever sent in the feed. Tests: `python3 tests/test_blocks.py`.
+
+## v0.6: dinner, lake, vacuum, disks and light buttons
+
+More optional blocks for `home_glance/save_blocks`. Each appears at the top level of the feed under its own name.
+
+- `dinner` `{tonight, tomorrow}`: a dish and tomorrow's. If the sensor has an `svg` attribute, it is sent as plain shapes (`art`) a widget can draw.
+- `lake` `{level, full}`: the level now, 30 daily means and 52 weekly means.
+- `vacuum` `{area, minutes, filter, brush, side, battery, last}` and `disks` `[{l, e}]`.
+- `lights` `{groups: [{k, l, e, season?}], devices, proxy}`: which groups are on. `season` is `["MM-DD", "MM-DD"]`; outside it the group is not sent.
+
+**Light buttons.** `POST /api/home_glance/lights` with `{"group": "<k>", "on": true}`, or `{"group": "all", "on": false}`, switches a listed group. It has no login, so it is strict:
+
+- It is **off** until you turn on the **Light buttons** switch.
+- The request must come through the reverse proxy whose address is `proxy` (such as Tailscale Serve on the same machine), from one address in `devices`. A header sent straight to Home Assistant's port is refused, and so is Home Assistant Cloud.
+- Requests from web pages are refused. Only light groups in the list can be switched.
+- Each press is written to the logbook. `home_glance/light_refusals` (admin) lists the last refusals and why.
+- `proxy` must be a proxy that replaces `X-Forwarded-For`, as Tailscale Serve does. Do not list one that passes on what the caller sent. Whoever holds an unlocked listed device can press the buttons.
+
+Tests: `python3 tests/test_blocks.py` and `python3 tests/test_v060.py`.

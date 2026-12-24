@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ipaddress import ip_address
 import re
 from typing import Any
 
@@ -41,6 +42,7 @@ from .const import (
     SHAPE_TILE,
     SHAPES,
 )
+from .blocks import VACUUM_NUMBERS
 from .view import card_page
 
 
@@ -183,6 +185,14 @@ def ws_config(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
 
 JOEL_KEYS = ("hatch", "night_started", "asleep_history", "wakeups_history", "avg_asleep", "manual", "away_days", "nursery", "door")
 ENTITY = vol.Match(r"^[a-z_]+\.[a-z0-9_]+$")
+def ADDRESS(raw: Any) -> str:  # noqa: N802 - used as a voluptuous type
+    """One IP address, never a range."""
+    try:
+        return str(ip_address(str(raw)))
+    except ValueError as err:
+        raise vol.Invalid("not an IP address") from err
+
+
 BLOCKS_SCHEMA = vol.Schema({
     vol.Optional("joel"): vol.Any(None, vol.Schema({vol.Required("hatch"): ENTITY, **{vol.Optional(k): ENTITY for k in JOEL_KEYS if k != "hatch"}})),
     vol.Optional("house"): vol.Any(None, vol.Schema({
@@ -190,14 +200,38 @@ BLOCKS_SCHEMA = vol.Schema({
         vol.Optional("outside"): ENTITY,
         vol.Required("floors"): vol.All([vol.All([{vol.Required("l"): vol.All(str, vol.Length(1, 10)), vol.Required("e"): ENTITY}], vol.Length(1, 4))], vol.Length(1, 3)),
     })),
+    vol.Optional("dinner"): vol.Any(None, vol.Schema({vol.Required("tonight"): ENTITY, vol.Optional("tomorrow"): ENTITY})),
+    vol.Optional("lake"): vol.Any(None, vol.Schema({vol.Required("level"): ENTITY, vol.Required("full"): vol.Coerce(float)})),
+    vol.Optional("vacuum"): vol.Any(None, vol.Schema({vol.Optional(k): ENTITY for k in (*VACUUM_NUMBERS, "last")})),
+    vol.Optional("disks"): vol.Any(None, vol.All([{vol.Required("l"): vol.All(str, vol.Length(1, 12)), vol.Required("e"): ENTITY}], vol.Length(1, 8))),
+    vol.Optional("lights"): vol.Any(None, vol.Schema({
+        vol.Required("groups"): vol.All([{
+            vol.Required("k"): vol.All(vol.Match(KEY_PATTERN), vol.NotIn(["all"])),
+            vol.Required("l"): vol.All(str, vol.Length(1, 12)),
+            vol.Required("e"): vol.Match(r"^light\.[a-z0-9_]+$"),
+            vol.Optional("season"): vol.All([vol.Match(r"^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$")], vol.Length(2, 2)),
+        }], vol.Length(1, 6)),
+        # who may press: the devices' addresses, and the address the reverse proxy connects from
+        vol.Optional("devices"): vol.All([ADDRESS], vol.Length(0, 4)),
+        vol.Optional("proxy"): ADDRESS,
+    })),
 })
+
+
+@websocket_api.websocket_command({vol.Required("type"): "home_glance/light_refusals"})
+@websocket_api.require_admin
+@callback
+def ws_light_refusals(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """The last light requests that were refused, and why. Kept in memory only."""
+    entry = _entry(hass)
+    connection.send_result(msg["id"], {"on": bool(entry and entry.runtime_data.lights_on), "refused": list(entry.runtime_data.refused) if entry else []})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "home_glance/save_blocks", vol.Required("blocks"): dict})
 @websocket_api.require_admin
 @callback
 def ws_save_blocks(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """Replace the extra blocks (joel, house). A block set to null is removed."""
+    """Replace the extra blocks. A block set to null is removed."""
     entry = _entry(hass)
     if entry is None:
         connection.send_error(msg["id"], "not_loaded", "Home Glance is not running")
@@ -237,3 +271,4 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_config)
     websocket_api.async_register_command(hass, ws_save)
     websocket_api.async_register_command(hass, ws_save_blocks)
+    websocket_api.async_register_command(hass, ws_light_refusals)
