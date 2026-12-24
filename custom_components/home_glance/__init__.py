@@ -6,7 +6,9 @@ feed can be paused with its switch or stopped by disabling the integration.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections import deque
+from dataclasses import dataclass, field
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
@@ -17,6 +19,7 @@ from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
 from .const import DATA_STARTED, DATA_VIEW_REGISTERED, DATA_WS_REGISTERED, DOMAIN
+from .lights import HomeGlanceLightsView
 from .panel import async_register_panel, async_remove_panel
 from .view import HomeGlanceView
 from .websocket import async_register as async_register_ws
@@ -31,6 +34,8 @@ class HomeGlanceData:
     """Runtime state of the feed."""
 
     paused: bool = False
+    lights_on: bool = False  # the light buttons stay off until their switch is turned on
+    refused: deque[dict[str, Any]] = field(default_factory=lambda: deque(maxlen=10))
 
 
 type HomeGlanceConfigEntry = ConfigEntry[HomeGlanceData]
@@ -46,6 +51,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomeGlanceConfigEntry) -
     # answers 404 whenever no Home Glance entry is loaded.
     if not hass.data.get(DATA_VIEW_REGISTERED):
         hass.http.register_view(HomeGlanceView())
+        hass.http.register_view(HomeGlanceLightsView())
         hass.data[DATA_VIEW_REGISTERED] = True
     if not hass.data.get(DATA_WS_REGISTERED):
         async_register_ws(hass)
