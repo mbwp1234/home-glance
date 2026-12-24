@@ -20,6 +20,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import DATA_STARTED, DATA_VIEW_REGISTERED, DATA_WS_REGISTERED, DOMAIN
 from .lights import HomeGlanceLightsView
+from .pictures import HomeGlancePictureView
 from .panel import async_register_panel, async_remove_panel
 from .view import HomeGlanceView
 from .websocket import async_register as async_register_ws
@@ -52,6 +53,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomeGlanceConfigEntry) -
     if not hass.data.get(DATA_VIEW_REGISTERED):
         hass.http.register_view(HomeGlanceView())
         hass.http.register_view(HomeGlanceLightsView())
+        hass.http.register_view(HomeGlancePictureView())
         hass.data[DATA_VIEW_REGISTERED] = True
     if not hass.data.get(DATA_WS_REGISTERED):
         async_register_ws(hass)
