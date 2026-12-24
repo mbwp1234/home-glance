@@ -84,7 +84,7 @@ More optional blocks for `home_glance/save_blocks`. Each appears at the top leve
 - `vacuum` `{area, minutes, filter, brush, side, battery, last}` and `disks` `[{l, e}]`.
 - `lights` `{groups: [{k, l, e, season?}], devices, proxy}`: which groups are on. `season` is `["MM-DD", "MM-DD"]`; outside it the group is not sent.
 
-- `pictures` `{name: "/media/...png"}`: serves up to 8 listed PNG or JPEG files at `/api/home_glance/picture/<name>`, with no login. Only files below `/media`. These are not in the feed.
+- `pictures` `{name: "/media/...png"}`: serves up to 8 listed PNG or JPEG files at `/api/home_glance/picture/<name>`, with no login, shrunk to 640 px. Only files below `/media`. These are not in the feed.
 
 `home_glance/save_card` `{card}` adds one card, or replaces the one with its key.
 
