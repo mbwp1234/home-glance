@@ -116,6 +116,68 @@ def settled_at(start: datetime, opens: list, kind: str) -> datetime | None:
 
 
 
+def manual_sessions(raw: Any, tz) -> list[dict[str, Any]]:
+    """The hand-logged sessions, in store order: `start~dur[~n|p][~w<off>+<awake>.<off>+...][~c<n>[+]]` joined by `|`,
+    start in epoch minutes, dur in minutes or `a` while running, the later fields read by prefix.
+    `wakes` is None when nobody noted any: not known is not zero."""
+    out = []
+    for part in str(raw or "").split("|"):
+        bits = part.split("~")
+        if len(bits) < 2 or not bits[0].isdigit() or not (bits[1] == "a" or bits[1].isdigit()):
+            continue
+        start = datetime.fromtimestamp(int(bits[0]) * 60, timezone.utc)
+        night = "n" in bits[2:] or ("p" not in bits[2:] and _is_night_hour(_local(start, tz).hour))
+        wakes, up = None, 0
+        for f in bits[2:]:
+            if f[:1] == "c" and f[1:].rstrip("+").isdigit() and wakes is None:
+                wakes = int(f[1:].rstrip("+"))
+            elif f[:1] == "w" and f[1:]:
+                seen = f[1:].split(".")
+                wakes = len(seen)
+                up = sum(int(x.split("+")[1]) for x in seen if "+" in x and x.split("+")[1].isdigit())
+        out.append({"start": start, "end": None if bits[1] == "a" else start + timedelta(minutes=int(bits[1])),
+                    "night": night, "wakes": wakes, "up": up})
+    return out
+
+
+NIGHT_MIN = timedelta(hours=3)         # the morning recap's floor for a night
+
+
+def night_rows(asleep: list[int], wakes: list[int], written: datetime | None, spans: list, covered: bool,
+               logged: list[dict[str, Any]], anchor: Any, tz) -> list[dict[str, Any]]:
+    """The nights of the last 7 mornings up to `anchor`, oldest first, as {date, m, w}. A morning nobody recorded is absent.
+
+    The recap appends one buffer entry per Hatch night and none for a hand-logged one, so an entry's place in the buffer
+    is not its date. The Hatch's own history dates them, paired from the newest back. Without that history they count
+    back from `anchor` over the mornings no hand-logged night holds. A hand-logged night supersedes a Hatch night it overlaps."""
+    by_hand = [x for x in logged if x["night"] and x["end"] is not None]
+    # A night the recap has not written yet has no entry to pair with.
+    ended = [(a, z) for a, z in spans if z is not None and z - a >= NIGHT_MIN and _is_night_hour(_local(a, tz).hour)
+             and (written is None or z <= written)]
+    taken = {_local(x["end"], tz).date() for x in by_hand}
+    rows = []
+    day = anchor
+    for i in range(1, len(asleep) + 1):
+        w = wakes[-i] if i <= len(wakes) else None  # both buffers end on the same night
+        if ended or covered:
+            if i > len(ended):
+                break
+            a, z = ended[-i]
+            if any(x["start"] < z and x["end"] > a for x in by_hand):
+                continue
+            date = _local(z, tz).date()
+        else:
+            while day in taken:
+                day -= timedelta(days=1)
+            date, day = day, day - timedelta(days=1)
+        rows.append({"date": date, "m": asleep[-i], "w": w})
+    for x in by_hand:
+        m = int((x["end"] - x["start"]).total_seconds() // 60) - x["up"]
+        rows.append({"date": _local(x["end"], tz).date(), "m": max(0, m), "w": x["wakes"], "hand": True})
+    rows = [r for r in rows if anchor - timedelta(days=7) < r["date"] <= anchor]
+    return sorted(rows, key=lambda r: r["date"])[-7:]
+
+
 NAP_MERGE = timedelta(minutes=5)       # the card's nap merge_gap_min
 NAP_MIN = timedelta(minutes=8)         # nap min_session_min
 
@@ -137,19 +199,8 @@ def naps_by_day(rows: list | None, opens: list | None, manual: str, away: set[st
             continue
         settled = settled_at(start, opens, "nap") if opens is not None else start
         found.append((start, settled, end))
-    logged = []
-    for part in str(manual or "").split("|"):
-        bits = part.split("~")
-        if len(bits) < 2 or not bits[0].isdigit() or "n" in bits[2:]:
-            continue
-        start = datetime.fromtimestamp(int(bits[0]) * 60, timezone.utc)
-        loc = _local(start, tz)
-        if loc.date() < first or ("p" not in bits[2:] and _is_night_hour(loc.hour)):
-            continue
-        end = None if bits[1] == "a" else start + timedelta(minutes=int(bits[1])) if bits[1].isdigit() else None
-        if end is None and bits[1] != "a":
-            continue
-        logged.append((start, start, end))
+    logged = [(x["start"], x["start"], x["end"]) for x in manual_sessions(manual, tz)
+              if not x["night"] and _local(x["start"], tz).date() >= first]
     for ls, _x, le in logged:
         found = [f for f in found if not (f[0] < (le or now) and (f[2] or now) > ls)]
     out = []
@@ -196,27 +247,22 @@ def baby(get: Getter, cfg: dict[str, str], now: datetime, tz, started_at: dateti
     # (1) A hand-logged session still running.
     running = None
     man = st("manual")
-    if man and man[0] not in UNAVAILABLE:
-        for part in str(man[0]).split("|"):
-            bits = part.split("~")
-            if len(bits) >= 2 and bits[1] == "a" and bits[0].isdigit():
-                start = datetime.fromtimestamp(int(bits[0]) * 60, timezone.utc)
-                night = "n" in bits[2:] or ("p" not in bits[2:] and _is_night_hour(_local(start, tz).hour))
-                running = ("asleep" if night else "nap", start)
-    logged_nap_today = False
-    if man and man[0] not in UNAVAILABLE:
-        for part in str(man[0]).split("|"):
-            bits = part.split("~")
-            if bits and bits[0].isdigit() and _local(datetime.fromtimestamp(int(bits[0]) * 60, timezone.utc), tz).date() == today.date():
-                logged_nap_today = True
+    logged = manual_sessions(man[0], tz) if man and man[0] not in UNAVAILABLE else []
+    for x in logged:
+        if x["end"] is None:
+            running = ("asleep" if x["night"] else "nap", x["start"])
+    finished = [x for x in logged if x["end"] is not None and x["end"] <= now]
+    # Sleep logged today, a night that ended this morning included, says who had him: the timer may run.
+    logged_today = any(_local(t, tz).date() == today.date() for x in logged for t in (x["start"], x["end"]) if t and t <= now)
 
     away = st("away_days")
     nanny = bool(away and today.strftime("%Y%m%d") in str(away[0]).split("|"))
     hatch = st("hatch")
+    spans = hatch_spans(history) if history else []
 
     if running:
         phase, since = running
-    elif nanny and not logged_nap_today:
+    elif nanny and not logged_today:
         phase, since = "nanny", None
     elif hatch is None or hatch[0] in UNAVAILABLE:
         phase, since = "offline", None
@@ -226,9 +272,9 @@ def baby(get: Getter, cfg: dict[str, str], now: datetime, tz, started_at: dateti
         # idle for under 2 min is a dropout, unless that "change" is only the restart re-stamp
         playing = state == "playing" or (not restamped and (now - changed) < timedelta(minutes=2))
         # The recorder knows when the Hatch really stopped or started, also across a restart; the live state only knows its last stamp.
-        spans = hatch_spans(history) if history else []
         open_start = spans[-1][0] if spans and spans[-1][1] is None else None
-        last_end = next((e for _s, e in reversed(spans) if e is not None), None)
+        # A Hatch run overlapped by a hand-logged session played to an empty room: the log supersedes it.
+        last_end = next((e for a, e in reversed(spans) if e is not None and not any(x["start"] < e and x["end"] > a for x in finished)), None)
         opens = door_opens(door) if door else None
         if playing and bedtime:
             phase, since = "asleep", bedtime
@@ -238,29 +284,35 @@ def baby(get: Getter, cfg: dict[str, str], now: datetime, tz, started_at: dateti
             # The dashboard's timer runs from when they left him, not from the Hatch: same here.
             since = settled_at(since, opens, phase)
         if not playing:
-            phase, since = "awake", last_end or (None if restamped else changed)
+            # He woke when the Hatch stopped or when a hand-logged sleep ended, whichever came last. With no word on the
+            # Hatch there is no telling which that is.
+            stopped = last_end or (None if spans or restamped else changed)
+            ends = [x["end"] for x in finished]
+            phase, since = "awake", max([stopped, *ends]) if stopped else max(ends, default=None) if spans or history else None
 
     asleep_hist = csv_ints(st("asleep_history")[0] if st("asleep_history") else "")[-7:]
     wake_hist = csv_ints(st("wakeups_history")[0] if st("wakeups_history") else "")[-7:]
-    # Weekday letter of the morning each night ended: the newest is this morning,
-    # or, during a running night, the morning before it started.
-    anchor = (bedtime or today) if phase == "asleep" else today
-    nights = []
-    for i, m in enumerate(asleep_hist):
-        back = len(asleep_hist) - 1 - i
-        day = (anchor - timedelta(days=back)).weekday()
-        j = i - (len(asleep_hist) - len(wake_hist))  # both buffers end on the same night
-        w = wake_hist[j] if 0 <= j < len(wake_hist) else None
-        nights.append({"m": m, "w": w, "d": DAYS[day]})
+    # The newest morning there can be: today's, or, during a running night, the one before it started.
+    anchor = today.date()
+    if phase == "asleep":
+        began = running[1] if running else bedtime
+        anchor = (_local(began, tz) - timedelta(hours=5)).date()
+    covered = bool(history) and history[0][1] <= now - timedelta(days=7)
+    hist = st("asleep_history")
+    rows = night_rows(asleep_hist, wake_hist, hist[2] if hist else None, spans, covered, finished, anchor, tz)
+    nights = [{"m": r["m"], "w": r["w"], "d": DAYS[r["date"].weekday()]} for r in rows]
 
     avg = st("avg_asleep")
+    usual = num(avg[0]) if avg else None
+    if any(r.get("hand") for r in rows):  # the sensor averages the Hatch's nights only
+        usual = sum(r["m"] for r in rows) / len(rows)
     nursery = st("nursery")
     nv = num(nursery[0]) if nursery else None
     return {
         "phase": phase,
         "since": iso(since),
-        "last": asleep_hist[-1] if asleep_hist else None,
-        "avg": int(round(num(avg[0]))) if avg and num(avg[0]) is not None else None,
+        "last": rows[-1]["m"] if rows else None,
+        "avg": int(round(usual)) if usual is not None else None,
         "nights": nights,
         "nursery": round(nv, 1) if nv is not None else None,
         "naps": naps_by_day(history, door_opens(door) if door else None, man[0] if man and man[0] not in UNAVAILABLE else "",
