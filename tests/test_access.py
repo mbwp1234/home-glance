@@ -67,7 +67,7 @@ LIST = {"groups": [], "devices": [PHONE, "fd00::1"], "proxy": PROXY}
 def ask(lights=LIST, peer=PROXY, forwarded=PHONE, cloud=False, paused=False):
     """[feed, picture] as answered by the real views, and the refusals they kept."""
     CLOUD["on"] = cloud
-    data = NS(paused=paused, lights_on=True, refused=[])
+    data = NS(paused=paused, lights_on=True, refused=[], slow={}, slow_lock=asyncio.Lock(), failing=set())
     entry = NS(state=LOADED, runtime_data=data, options={"cards": [], "blocks": {"pictures": {"car": "/media/car.png"}, **({"lights": lights} if lights else {})}})
 
     async def job(fn, *a):

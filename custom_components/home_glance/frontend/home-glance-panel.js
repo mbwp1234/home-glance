@@ -68,6 +68,7 @@ class HomeGlancePanel extends HTMLElement {
     this._sel = null; // index of the card in the editor, or "new"
     this._draft = null; // the card in the editor
     this._error = "";
+    this._failed = false; // the cards could not be read: nothing may be edited or saved until they are
     this._status = "";
     this._drag = null;
     this._lastPaint = 0;
@@ -76,16 +77,17 @@ class HomeGlancePanel extends HTMLElement {
   set hass(hass) {
     const first = !this._hass;
     this._hass = hass;
+    if (!first) this._paintFeed();
     if (first) this._load();
     // A state change repaints the widgets, but never while a card is being dragged
     // (it would replace the node under the pointer) and at most every few seconds.
     else if (this._cards && !this._drag && Date.now() - this._lastPaint > 4000) this._paintStage();
   }
-  set narrow(v) { const was = this._narrow; this._narrow = v; if (this._cards && was !== v) this._render(); }
+  set narrow(v) { const was = this._narrow; this._narrow = v; if ((this._cards || this._failed) && was !== v) this._render(); }
   set panel(v) { this._panel = v; }
 
   connectedCallback() {
-    this._ro = new ResizeObserver(() => { const phone = this._isPhone(); if (this._cards && phone !== this._phone) this._render(); });
+    this._ro = new ResizeObserver(() => { const phone = this._isPhone(); if ((this._cards || this._failed) && phone !== this._phone) this._render(); });
     this._ro.observe(this);
   }
   disconnectedCallback() { this._ro?.disconnect(); }
@@ -100,12 +102,16 @@ class HomeGlancePanel extends HTMLElement {
       this._cards = res.cards.map((c) => ({ ...blank(1), ...c }));
       this._saved = JSON.stringify(this._cards);
       this._paused = res.feed_paused;
+      this._failed = false;
+      this._error = "";
       const firstPlaced = this._cards.find((c) => c.page !== OFF);
       this._sel = this._isPhone() || !firstPlaced ? null : this._cards.indexOf(firstPlaced);
       this._draft = this._sel === null ? null : { ...this._cards[this._sel] };
       if (firstPlaced) this._target = firstPlaced.page;
     } catch (err) {
-      this._cards = [];
+      // Never an empty list here: saving one would replace every card.
+      this._cards = null;
+      this._failed = true;
       this._error = err.message || "Home Glance did not answer";
     }
     this._render();
@@ -127,8 +133,11 @@ class HomeGlancePanel extends HTMLElement {
   _value(card) {
     const states = this._hass?.states || {};
     if (card.kind === "count") {
-      const on = card.entities.filter((e) => states[e]?.state === (card.match || "on")).length;
-      return { label: card.label || "Count", value: on, unit: `of ${card.entities.length}`, of: card.entities.length, available: true };
+      const match = card.match || "on";
+      // One that cannot be read is neither on nor off, so it is left out of both numbers.
+      const read = card.entities.map((e) => states[e]?.state).filter((s) => s !== undefined && (s === match || !["unavailable", "unknown"].includes(s)));
+      if (!read.length) return { label: card.label || "Count", value: null, unit: "", available: false };
+      return { label: card.label || "Count", value: read.filter((s) => s === match).length, unit: `of ${read.length}`, of: read.length, available: true };
     }
     const st = states[card.entity];
     if (!st) return { label: card.label || card.key || "New card", value: null, unit: "", available: false };
@@ -220,6 +229,7 @@ class HomeGlancePanel extends HTMLElement {
   }
 
   async _save() {
+    if (!this._cards) return;
     let cards = this._cards;
     if (this._sel === "new") {
       const d = this._draft;
@@ -271,7 +281,8 @@ class HomeGlancePanel extends HTMLElement {
 
   _feedSwitch() {
     const ents = this._hass?.entities || {};
-    return Object.keys(ents).find((id) => ents[id].platform === "home_glance" && id.startsWith("switch."));
+    // The light buttons have a switch too, so the feed's is found by its translation key.
+    return Object.keys(ents).find((id) => ents[id].platform === "home_glance" && ents[id].translation_key === "feed" && id.startsWith("switch."));
   }
 
   // ---- painting -----------------------------------------------------------
@@ -366,13 +377,28 @@ class HomeGlancePanel extends HTMLElement {
   }
 
   _render() {
-    if (!this._cards) { this.shadowRoot.innerHTML = ""; return; }
     this._phone = this._isPhone();
+    if (!this._cards) { this._renderFailed(); return; }
     const focusId = this.shadowRoot.activeElement?.id;
     this.shadowRoot.innerHTML = `<style>${this._css()}</style>${this._phone ? this._phoneHtml() : this._deskHtml()}`;
     this._lastPaint = Date.now();
     this._bind();
     if (focusId) this.shadowRoot.getElementById(focusId)?.focus();
+  }
+
+  // The cards could not be read: say so and offer to try again, with no editor and nothing to save.
+  _renderFailed() {
+    this.shadowRoot.innerHTML = !this._failed ? "" : `<style>${this._css()}</style>
+      ${this._phone ? "" : `<div class="wrap">`}<div class="${this._phone ? "phone" : "desk"}">
+        <div class="top"><div style="display:flex;align-items:center">
+          ${this._phone ? `<button class="menu" data-act="menu" aria-label="Menu">${svg(ICONS.menu, 20, this._p("ink"))}</button>` : ""}
+          <div><div class="eyebrow">Home Glance</div><h1>Widget stacks</h1></div></div></div>
+        <div role="alert"><h2>Your cards could not be loaded</h2><div class="err">${esc(this._error)}</div></div>
+        <button class="pill" data-act="retry" style="align-self:flex-start;margin-top:16px">Try again</button>
+      </div>${this._phone ? "" : "</div>"}`;
+    this.shadowRoot.querySelector('[data-act="menu"]')?.addEventListener("click", () =>
+      this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true })));
+    this.shadowRoot.querySelector('[data-act="retry"]')?.addEventListener("click", (e) => { e.currentTarget.disabled = true; this._load(); });
   }
 
   // Repaint the widgets and shelf only; the editor is left alone so typing is not interrupted.
@@ -397,9 +423,25 @@ class HomeGlancePanel extends HTMLElement {
     if (save) save.disabled = !this._dirty() || this._status === "Saving";
   }
 
+  _feedOn() {
+    const sw = this._feedSwitch();
+    return sw ? this._hass.states[sw]?.state !== "off" : !this._paused;
+  }
+
+  // The Feed pill alone, as soon as its switch changes; the editor is left alone.
+  _paintFeed() {
+    const pill = this.shadowRoot.querySelector('[data-act="feed"]');
+    const on = this._feedOn();
+    if (!pill || pill.dataset.on === String(on)) return;
+    pill.dataset.on = String(on);
+    pill.setAttribute("aria-label", `Feed ${on ? "on" : "paused"}`);
+    pill.innerHTML = this._feedHtml(on);
+  }
+  _feedHtml(on) { return `<i style="background:${on ? this._p("green") : this._p("faint")}"></i>${on ? "Feed" : "Paused"}`; }
+
   _header() {
     const sw = this._feedSwitch();
-    const on = sw ? this._hass.states[sw]?.state !== "off" : !this._paused;
+    const on = this._feedOn();
     return `
       <div class="top">
         <div style="display:flex;align-items:center">
@@ -410,8 +452,7 @@ class HomeGlancePanel extends HTMLElement {
           <div class="seg" role="group" aria-label="Widget size">
             ${Object.keys(SIZES).map((s) => `<button data-size="${s}" aria-pressed="${this._size === s}">${s}</button>`).join("")}
           </div>
-          ${this._phone ? "" : `<button class="pill" data-act="feed" ${sw ? "" : "disabled"} aria-label="Feed ${on ? "on" : "paused"}">
-            <i style="background:${on ? this._p("green") : this._p("faint")}"></i>${on ? "Feed" : "Paused"}</button>`}
+          ${this._phone ? "" : `<button class="pill" data-act="feed" data-on="${on}" ${sw ? "" : "disabled"} aria-label="Feed ${on ? "on" : "paused"}">${this._feedHtml(on)}</button>`}
         </div>
       </div>`;
   }

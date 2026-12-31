@@ -160,9 +160,11 @@ class HomeGlanceOptionsFlow(OptionsFlow):
     async def _edit(self, step: str, schema: vol.Schema, user_input: dict[str, Any] | None) -> ConfigFlowResult:
         card = next(c for c in self.cards if c[CONF_KEY] == self._editing)
         if user_input is not None:
-            kept = {CONF_KEY: card[CONF_KEY], CONF_KIND: card.get(CONF_KIND, KIND_ENTITY)}
-            card.clear()
-            card.update({**kept, **_clean(user_input)})
+            # Only this form's own fields are replaced: icon, limits, warnings and spark are set elsewhere and stay.
+            for field in schema.schema:
+                card.pop(str(field), None)
+            card.setdefault(CONF_KIND, KIND_ENTITY)
+            card.update(_clean(user_input))
             return self._save()
         return self.async_show_form(
             step_id=step,

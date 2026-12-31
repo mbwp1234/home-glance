@@ -6,6 +6,7 @@ feed can be paused with its switch or stopped by disabling the integration.
 
 from __future__ import annotations
 
+import asyncio
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Any
@@ -37,6 +38,9 @@ class HomeGlanceData:
     paused: bool = False
     lights_on: bool = False  # the light buttons stay off until their switch is turned on
     refused: deque[dict[str, Any]] = field(default_factory=lambda: deque(maxlen=10))
+    slow: dict[tuple, tuple[float, Any]] = field(default_factory=dict)  # recorder reads kept briefly: key -> (read at, answer)
+    slow_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    failing: set[str] = field(default_factory=set)  # parts of the feed that failed last time, so each is logged once
 
 
 type HomeGlanceConfigEntry = ConfigEntry[HomeGlanceData]
