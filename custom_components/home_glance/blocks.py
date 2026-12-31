@@ -187,7 +187,7 @@ def naps_by_day(rows: list | None, opens: list | None, manual: str, away: set[st
     A nap is a Hatch session starting between 05:00 and 18:00 (the card's night_after_hour), runs joined across a
     gap under 5 min, dropped under 8 min unless still running; asleep runs from when they left him (settled_at).
     A hand-logged nap (`start~dur~p`, start in epoch minutes, dur `a` while running) supersedes a Hatch nap it overlaps.
-    An away day carries no naps and says so: none is not zero."""
+    A day nobody kept a record of has `naps: None`, never an empty list: none is not zero. The feed does not say why."""
     today = _local(now, tz).date()
     first = today - timedelta(days=days - 1)
     found: list[tuple[datetime, datetime | None, datetime | None]] = []  # start, settled, end
@@ -214,7 +214,7 @@ def naps_by_day(rows: list | None, opens: list | None, manual: str, away: set[st
                 continue
             asleep = None if settled is None else max(0, int(((end or now) - settled).total_seconds() // 60))
             items.append([loc.hour * 60 + loc.minute, asleep])
-        out.append({"d": DAYS[d.weekday()], "away": key in away and not items, "naps": items})
+        out.append({"d": DAYS[d.weekday()], "naps": None if key in away and not items else items})
     return out
 
 
@@ -256,14 +256,14 @@ def baby(get: Getter, cfg: dict[str, str], now: datetime, tz, started_at: dateti
     logged_today = any(_local(t, tz).date() == today.date() for x in logged for t in (x["start"], x["end"]) if t and t <= now)
 
     away = st("away_days")
-    nanny = bool(away and today.strftime("%Y%m%d") in str(away[0]).split("|"))
+    unrecorded = bool(away and today.strftime("%Y%m%d") in str(away[0]).split("|"))
     hatch = st("hatch")
     spans = hatch_spans(history) if history else []
 
     if running:
         phase, since = running
-    elif nanny and not logged_today:
-        phase, since = "nanny", None
+    elif unrecorded and not logged_today:
+        phase, since = "unknown", None
     elif hatch is None or hatch[0] in UNAVAILABLE:
         phase, since = "offline", None
     else:
