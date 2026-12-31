@@ -1,4 +1,4 @@
-"""GET /api/home_glance/picture/<name>: a picture that an admin listed by name. No login, like the feed."""
+"""GET /api/home_glance/picture/<name>: a picture that an admin listed by name. No login: only the listed devices, like the feed."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 
 from .const import CONF_BLOCKS, DOMAIN, PICTURE_URL
-from .view import KEY_HASS
+from .view import KEY_HASS, refused
 
 MAX_BYTES = 4_000_000
 MAX_SIDE = 640  # a widget has little memory, and draws a picture small
@@ -62,6 +62,8 @@ class HomeGlancePictureView(HomeAssistantView):
     async def get(self, request: web.Request, key: str) -> web.StreamResponse:
         hass: HomeAssistant = request.app[KEY_HASS]
         entry = next((e for e in hass.config_entries.async_entries(DOMAIN) if e.state is ConfigEntryState.LOADED), None)
+        if entry is not None and refused(hass, entry, request, "picture"):
+            return web.Response(status=HTTPStatus.FORBIDDEN, headers={"Cache-Control": "no-store"})
         if entry is None or entry.runtime_data.paused:
             return web.Response(status=HTTPStatus.NOT_FOUND)
         listed = ((entry.options.get(CONF_BLOCKS) or {}).get("pictures") or {}).get(key)

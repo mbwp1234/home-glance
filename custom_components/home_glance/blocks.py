@@ -438,16 +438,14 @@ def lights(get: Getter, cfg: dict[str, Any], today: Any, control: bool) -> dict[
     return {"groups": groups, "control": control}
 
 
-def light_refusal(cfg: dict[str, Any] | None, enabled: bool, peer: str | None, headers: Any, cloud: bool) -> str | None:
-    """Why this request may not switch a light, or None when it may.
+def read_refusal(cfg: dict[str, Any] | None, peer: str | None, headers: Any, cloud: bool) -> str | None:
+    """Why this request may not read the feed or a picture, or None when it may. `cfg` is the `lights` block.
 
     `peer` is the address of the socket itself, never one from a header. Only the reverse proxy on this machine may
     speak for a device, since anyone who reaches the port directly could write any header. Tailscale Serve sets
-    X-Forwarded-For itself and drops what the caller sent.
+    X-Forwarded-For itself and drops what the caller sent. Nothing listed means nobody may.
     """
-    if not enabled:
-        return "off"
-    if not cfg or not cfg.get("groups") or not cfg.get("devices") or not cfg.get("proxy"):
+    if not cfg or not cfg.get("devices") or not cfg.get("proxy"):
         return "not set up"
     if cloud:
         return "cloud"
@@ -456,6 +454,17 @@ def light_refusal(cfg: dict[str, Any] | None, enabled: bool, peer: str | None, h
     seen = headers.getall("X-Forwarded-For", [])
     if len(seen) != 1 or seen[0].strip() not in cfg["devices"]:
         return "device"
+    return None
+
+
+def light_refusal(cfg: dict[str, Any] | None, enabled: bool, peer: str | None, headers: Any, cloud: bool) -> str | None:
+    """Why this request may not switch a light, or None when it may: read_refusal(), and stricter."""
+    if not enabled:
+        return "off"
+    if not cfg or not cfg.get("groups"):
+        return "not set up"
+    if why := read_refusal(cfg, peer, headers, cloud):
+        return why
     # A web page open on the right device must not be able to send this either.
     if any(h in headers for h in ("Origin", "Sec-Fetch-Site", "Sec-Fetch-Mode")):
         return "browser"

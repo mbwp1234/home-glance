@@ -43,7 +43,7 @@ class HomeGlanceLightsView(HomeAssistantView):
         peer = peername[0] if peername else None
         why = blocks.light_refusal(cfg, data.lights_on and not data.paused, peer, request.headers, is_cloud_connection(hass))
         if why:
-            data.refused.append({"at": dt_util.utcnow().isoformat(), "why": why, "peer": peer,
+            data.refused.append({"at": dt_util.utcnow().isoformat(), "what": "lights", "why": why, "peer": peer,
                                  "device": request.headers.get("X-Forwarded-For", "")[:60]})
             _LOGGER.info("Light request refused: %s", why)
             return self.json_message("Not allowed", HTTPStatus.FORBIDDEN)
