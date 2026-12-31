@@ -25,7 +25,7 @@ Home Glance adds a **Glance** page to the sidebar (admins only). It draws your t
 The same cards can also be edited in Settings → Devices & services → Home Glance → **Configure**.
 
 - **Card from one entity:** a key, an entity, and optionally an attribute (for example `current_temperature`) and a label.
-- **Card that counts entities:** a key, several entities and the state to count (for example lights that are `on`).
+- **Card that counts entities:** a key, several entities and the state to count (for example lights that are `on`). Entities that cannot be read are left out of both numbers; if none can be read, the card is sent as unavailable.
 - **Edit a card** and **Remove cards** work the same way.
 
 The key is the name the widget reads: lowercase letters, digits and `_`.
