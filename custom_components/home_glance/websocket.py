@@ -212,7 +212,7 @@ BLOCKS_SCHEMA = vol.Schema({
             vol.Required("e"): vol.Match(r"^light\.[a-z0-9_]+$"),
             vol.Optional("season"): vol.All([vol.Match(r"^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$")], vol.Length(2, 2)),
         }], vol.Length(1, 6)),
-        # who may press: the devices' addresses, and the address the reverse proxy connects from
+        # who may read the feed and pictures, and press: the devices' addresses, and the address the reverse proxy connects from
         vol.Optional("devices"): vol.All([ADDRESS], vol.Length(0, 4)),
         vol.Optional("proxy"): ADDRESS,
     })),
@@ -223,7 +223,7 @@ BLOCKS_SCHEMA = vol.Schema({
 @websocket_api.require_admin
 @callback
 def ws_light_refusals(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """The last light requests that were refused, and why. Kept in memory only."""
+    """The last requests (feed, picture or lights) that were refused, and why. Kept in memory only."""
     entry = _entry(hass)
     connection.send_result(msg["id"], {"on": bool(entry and entry.runtime_data.lights_on), "refused": list(entry.runtime_data.refused) if entry else []})
 

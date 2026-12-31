@@ -56,13 +56,14 @@ Numeric states come back as numbers. Entity IDs are never included, and cards se
 
 ## Security
 
-The feed needs no login, so anything that can reach Home Assistant can read it. Share it only on a network you trust, for example with Tailscale Serve on that one path:
+The feed and the pictures have no login, because a widget has nowhere safe to keep one. Since v0.6.4 they answer **only the devices you list**, and nobody until you list one:
 
-```
-tailscale serve --bg --set-path /widget http://<home-assistant-ip>:8123/api/home_glance
-```
+- The list is `devices` and `proxy` in the `lights` block (below), the same one the light buttons use.
+- The request must arrive through the reverse proxy at `proxy`, on the same machine as Home Assistant, such as the Tailscale app's own HTTPS address. The proxy must replace `X-Forwarded-For`, as Tailscale Serve does.
+- Everything else gets `403`: Home Assistant Cloud, the local network, and other devices on your tailnet.
+- `home_glance/light_refusals` (admin) lists the last refusals and why.
 
-The feed is then at `https://<machine>.<tailnet>.ts.net/widget/feed.json`, reachable only from your tailnet. Leave out anything you would not want readable on your local network.
+**Upgrading from v0.6.3 or earlier:** list your devices first, or your widgets stop updating. A Tailscale Serve path on another machine no longer works. Whoever holds an unlocked listed device can read the feed.
 
 ## v0.4: display hints, sparklines and blocks
 
@@ -84,7 +85,7 @@ More optional blocks for `home_glance/save_blocks`. Each appears at the top leve
 - `vacuum` `{area, minutes, filter, brush, side, battery, last}` and `disks` `[{l, e}]`.
 - `lights` `{groups: [{k, l, e, season?}], devices, proxy}`: which groups are on. `season` is `["MM-DD", "MM-DD"]`; outside it the group is not sent.
 
-- `pictures` `{name: "/media/...png"}`: serves up to 8 listed PNG or JPEG files at `/api/home_glance/picture/<name>`, with no login, shrunk to 640 px. Only files below `/media`. These are not in the feed.
+- `pictures` `{name: "/media/...png"}`: serves up to 8 listed PNG or JPEG files at `/api/home_glance/picture/<name>`, to the listed devices only, shrunk to 640 px. Only files below `/media`. These are not in the feed.
 
 `home_glance/save_card` `{card}` adds one card, or replaces the one with its key.
 

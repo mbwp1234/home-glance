@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Home Glance",
-        "description": "Adds a JSON feed at /api/home_glance/feed.json for Home Screen widgets. It starts empty: add cards afterwards with Configure. The feed needs no login, so share it only on a network you trust (for example with Tailscale Serve)."
+        "description": "Adds a JSON feed at /api/home_glance/feed.json for Home Screen widgets. It starts empty: add cards afterwards with Configure. The feed has no login. It answers only the devices you list, through a reverse proxy such as Tailscale Serve, and nobody until you list one."
       }
     },
     "abort": {

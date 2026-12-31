@@ -5,6 +5,7 @@ from __future__ import annotations
 from http import HTTPStatus
 from datetime import timedelta
 from functools import lru_cache
+import logging
 from typing import Any
 
 from aiohttp import web
@@ -12,6 +13,7 @@ from aiohttp import web
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.network import is_cloud_connection
 from homeassistant.util import dt as dt_util
 
 from . import blocks, svgart
@@ -41,6 +43,8 @@ from .const import (
     FEED_URL,
     KIND_COUNT,
 )
+
+_LOGGER = logging.getLogger(__name__)
 
 try:  # Home Assistant 2024.3 and later
     from homeassistant.helpers.http import KEY_HASS
@@ -181,8 +185,21 @@ def card_page(card: dict[str, Any]) -> int:
     return page if PAGE_OFF <= page <= MAX_PAGES else 1
 
 
+def refused(hass: HomeAssistant, entry: Any, request: web.Request, what: str) -> bool:
+    """True when this request may not read. There is no login, so blocks.read_refusal() decides; the reason is kept."""
+    peername = request.transport.get_extra_info("peername") if request.transport else None
+    peer = peername[0] if peername else None
+    cfg = (entry.options.get(CONF_BLOCKS) or {}).get("lights")
+    why = blocks.read_refusal(cfg, peer, request.headers, is_cloud_connection(hass))
+    if why:
+        entry.runtime_data.refused.append({"at": dt_util.utcnow().isoformat(), "what": what, "why": why, "peer": peer,
+                                           "device": request.headers.get("X-Forwarded-For", "")[:60]})
+        _LOGGER.info("%s request refused: %s", what, why)
+    return why is not None
+
+
 class HomeGlanceView(HomeAssistantView):
-    """GET the snapshot. No login: share it only on networks you trust."""
+    """GET the snapshot. No login, so only the listed devices are answered."""
 
     url = FEED_URL
     name = "api:home_glance:feed"
@@ -199,6 +216,8 @@ class HomeGlanceView(HomeAssistantView):
             return self._no_store(self.json_message("Home Glance is not running", HTTPStatus.NOT_FOUND))
 
         entry = entries[0]
+        if refused(hass, entry, request, "feed"):
+            return self._no_store(self.json_message("Not allowed", HTTPStatus.FORBIDDEN))
         if entry.runtime_data.paused:
             return self._no_store(self.json_message("Home Glance feed is paused", HTTPStatus.SERVICE_UNAVAILABLE))
 
