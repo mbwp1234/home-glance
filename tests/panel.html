@@ -1,0 +1,69 @@
+<!doctype html><meta charset="utf-8"><title>running</title>
+<!-- Open in a browser, or: chrome-headless-shell --allow-file-access-from-files --dump-dom tests/panel.html. The real panel on a stub hass. -->
+<body style="margin:0"><pre id="out"></pre>
+<script src="../custom_components/home_glance/frontend/home-glance-panel.js"></script>
+<script>
+(async () => {
+  let ran = 0; const lines = [];
+  const check = (label, cond) => { ran++; if (cond !== true) lines.push("FAIL " + label); };
+  const settle = () => new Promise((r) => setTimeout(r, 30));
+  const CARDS = [
+    { key: "tank", kind: "entity", entity: "sensor.a", page: 1, shape: "tile" },
+    { key: "bulbs", kind: "count", entities: ["light.a", "light.b", "light.c"], match: "on", page: 1, shape: "tile" }];
+  const states = (feed, extra = {}) => ({
+    "sensor.a": { state: "5", attributes: {} }, "light.a": { state: "on", attributes: {} }, "light.b": { state: "off", attributes: {} },
+    "light.c": { state: "unavailable", attributes: {} }, "switch.buttons": { state: "on", attributes: {} }, "switch.feed": { state: feed, attributes: {} }, ...extra });
+  const entities = { "switch.buttons": { platform: "home_glance", translation_key: "lights" }, "switch.feed": { platform: "home_glance", translation_key: "feed" } };
+  const calls = []; let down = true;
+  const make = (st) => ({ themes: { darkMode: false }, entities, states: st,
+    callWS: async (m) => { calls.push(m); if (down) throw new Error("Home Glance did not answer"); return { cards: m.cards || CARDS, feed_paused: false }; },
+    callService: async (d, s, data) => { calls.push({ service: `${d}.${s}`, ...data }); } });
+  const mount = async (width, narrow) => {
+    const p = document.createElement("home-glance-panel"); p.style.cssText = `display:block;width:${width}px`;
+    p.narrow = narrow; p.hass = make(states("on")); document.body.append(p); await settle(); return p;
+  };
+  const q = (p, s) => p.shadowRoot.querySelector(s);
+
+  for (const [name, width, narrow] of [["desktop", 1280, false], ["phone", 390, true]]) {
+    down = true; calls.length = 0;
+    const p = await mount(width, narrow);
+    check(`${name}: a failed load says so`, q(p, '[role="alert"]')?.textContent.includes("could not be loaded") === true);
+    check(`${name}: a failed load has no editor or save`, !q(p, ".save") && !q(p, "#stage"));
+    check(`${name}: the menu button is there on a phone only`, !!q(p, '[data-act="menu"]') === narrow);
+    await p._save();
+    check(`${name}: a failed load cannot save`, !calls.some((c) => c.type === "home_glance/save"));
+    p.hass = make(states("off")); await settle();
+    check(`${name}: a state change leaves the message up`, !!q(p, '[role="alert"]'));
+    q(p, '[data-act="retry"]').click(); await settle();
+    check(`${name}: trying again while still down keeps the message and the button`, !!q(p, '[role="alert"]') && q(p, '[data-act="retry"]').disabled === false);
+    down = false; q(p, '[data-act="retry"]').click(); await settle();
+    check(`${name}: trying again loads the cards`, !q(p, '[role="alert"]') && !!q(p, "#stage") && p._cards.length === 2 && p._error === "");
+    await p._save();
+    check(`${name}: a save after that sends every card`, calls.filter((c) => c.type === "home_glance/save").at(-1)?.cards.length === 2);
+    p.remove();
+  }
+
+  down = false; calls.length = 0;
+  const p = await mount(1280, false);
+  const pill = q(p, '[data-act="feed"]'), stage = q(p, "#stage").firstElementChild, field = q(p, "input");
+  check("the pill reads the feed switch, not the light buttons", pill.textContent.trim() === "Feed");
+  field.focus(); field.value = "half typed";
+  p.hass = make(states("off"));
+  check("the pill repaints at once", pill.textContent.trim() === "Paused" && pill.getAttribute("aria-label") === "Feed paused");
+  check("the pill is the same button, and the editor keeps what was typed", q(p, '[data-act="feed"]') === pill && q(p, "input") === field && field.value === "half typed" && p.shadowRoot.activeElement === field);
+  check("the widgets were not redrawn for it", q(p, "#stage").firstElementChild === stage);
+  p.hass = make(states("off", { "switch.buttons": { state: "off", attributes: {} } }));
+  p.hass = make(states("on", { "switch.buttons": { state: "off", attributes: {} } }));
+  check("the light buttons switch does not move it", pill.textContent.trim() === "Feed");
+  pill.click();
+  check("pressing it toggles the feed switch", calls.at(-1).service === "switch.toggle" && calls.at(-1).entity_id === "switch.feed");
+
+  const v = (a, b, c) => { p._hass = make(states("on", { "light.a": { state: a }, "light.b": { state: b }, "light.c": { state: c } })); return p._value(p._cards[1]); };
+  let r = v("on", "off", "unavailable"); check("a count leaves out what cannot be read", r.value === 1 && r.of === 2 && r.available);
+  r = v("unavailable", "unknown", "unavailable"); check("a count with nothing readable is not a zero", r.value === null && r.available === false);
+  r = v("off", "off", "off"); check("all off is a real zero", r.value === 0 && r.of === 3 && r.available);
+  p.remove();
+  lines.push(`${ran - lines.length} of ${ran} passed`);
+  document.getElementById("out").textContent = lines.join("\n"); document.title = "done";
+})().catch((e) => { document.getElementById("out").textContent = "FAIL " + e.stack; });
+</script>
