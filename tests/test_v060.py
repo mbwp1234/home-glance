@@ -78,6 +78,17 @@ check("lake without history", lk == {"now": 794.78, "full": 795.0, "month": [], 
 W["sensor.t"] = ("unknown", {"svg": "<svg/>"})
 dn = blocks.dinner(get, {"tonight": "sensor.t"}, lambda s: 1 / 0)
 check("no dinner draws nothing", dn["name"] is None and dn["art"] is None and dn["tomorrow"]["name"] is None)
+check("no planned count is None, not 0", dn["planned"] is None)
+W["sensor.t"] = ("Nothing planned", {"recipe": None, "planned": 3})
+W["sensor.m"] = ("Nothing planned", {"recipe": None})
+dn = blocks.dinner(get, {"tonight": "sensor.t", "tomorrow": "sensor.m"}, lambda s: 1 / 0)
+check("an empty night has no dish", dn["name"] is None and dn["art"] is None and dn["planned"] == 3 and dn["tomorrow"]["name"] is None)
+W["sensor.t"] = ("Nothing planned", {"recipe": None, "planned": 0})
+check("no dinners planned is 0", blocks.dinner(get, {"tonight": "sensor.t"}, lambda s: 1 / 0)["planned"] == 0)
+W["sensor.t"] = ("Tacos", {"recipe": "tacos", "svg": "x", "planned": 4})
+W["sensor.m"] = ("Soup", {})
+dn = blocks.dinner(get, {"tonight": "sensor.t", "tomorrow": "sensor.m"}, lambda s: "drawn")
+check("a dish keeps its name", dn["name"] == "Tacos" and dn["art"] == "drawn" and dn["tomorrow"]["name"] == "Soup")
 
 # --- drawings
 s = svgart.shapes
