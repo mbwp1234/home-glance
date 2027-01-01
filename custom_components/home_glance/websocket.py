@@ -42,7 +42,7 @@ from .const import (
     SHAPE_TILE,
     SHAPES,
 )
-from .blocks import VACUUM_NUMBERS
+from .blocks import FEED_KEYS, NAMED_BLOCKS, VACUUM_NUMBERS
 from .view import card_page
 
 
@@ -183,7 +183,7 @@ def ws_config(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
     })
 
 
-BABY_KEYS = ("hatch", "night_started", "asleep_history", "wakeups_history", "avg_asleep", "manual", "away_days", "nursery", "door")
+SLEEP_KEYS = ("hatch", "night_started", "asleep_history", "wakeups_history", "avg_asleep", "manual", "away_days", "nursery", "door")
 ENTITY = vol.Match(r"^[a-z_]+\.[a-z0-9_]+$")
 def ADDRESS(raw: Any) -> str:  # noqa: N802 - used as a voluptuous type
     """One IP address, never a range."""
@@ -193,8 +193,8 @@ def ADDRESS(raw: Any) -> str:  # noqa: N802 - used as a voluptuous type
         raise vol.Invalid("not an IP address") from err
 
 
+SLEEP_SCHEMA = vol.Schema({vol.Required("hatch"): ENTITY, **{vol.Optional(k): ENTITY for k in SLEEP_KEYS if k != "hatch"}})
 BLOCKS_SCHEMA = vol.Schema({
-    vol.Optional("baby"): vol.Any(None, vol.Schema({vol.Required("hatch"): ENTITY, **{vol.Optional(k): ENTITY for k in BABY_KEYS if k != "hatch"}})),
     vol.Optional("house"): vol.Any(None, vol.Schema({
         vol.Optional("climate"): ENTITY,
         vol.Optional("outside"): ENTITY,
@@ -219,6 +219,22 @@ BLOCKS_SCHEMA = vol.Schema({
 })
 
 
+def clean_blocks(raw: dict[str, Any], saved: dict[str, Any]) -> dict[str, Any]:
+    """The saved blocks with the new ones laid over them. Any other name holds the sleep block, of which there is one."""
+    new = BLOCKS_SCHEMA({k: v for k, v in raw.items() if k in NAMED_BLOCKS})
+    for key, value in raw.items():
+        if key in NAMED_BLOCKS:
+            continue
+        if key in FEED_KEYS:
+            raise vol.Invalid(f"{key} is a name the feed uses")
+        vol.Match(KEY_PATTERN)(key)
+        new[key] = SLEEP_SCHEMA(value) if value is not None else None
+    merged = {k: v for k, v in {**saved, **new}.items() if v}
+    if sum(k not in NAMED_BLOCKS for k in merged) > 1:
+        raise vol.Invalid("only one sleep block is allowed")
+    return merged
+
+
 @websocket_api.websocket_command({vol.Required("type"): "home_glance/light_refusals"})
 @websocket_api.require_admin
 @callback
@@ -238,12 +254,10 @@ def ws_save_blocks(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
         connection.send_error(msg["id"], "not_loaded", "Home Glance is not running")
         return
     try:
-        new = BLOCKS_SCHEMA(msg["blocks"])
+        merged = clean_blocks(msg["blocks"], entry.options.get(CONF_BLOCKS) or {})
     except vol.Invalid as err:
         connection.send_error(msg["id"], "invalid_blocks", str(err))
         return
-    merged = {**(entry.options.get(CONF_BLOCKS) or {}), **new}
-    merged = {k: v for k, v in merged.items() if v}
     hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_BLOCKS: merged})
     connection.send_result(msg["id"], {"blocks": merged})
 
