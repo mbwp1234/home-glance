@@ -170,8 +170,8 @@ check("counting the unavailable still works", count("unavailable", "on", match="
 
 # ---- 3. one failure stays one failure
 CARDS = [{"key": "good", "entity": "sensor.a", "page": 1}, {"key": "bad", "entity": "sensor.b", "label": "Bad", "page": 1}]
-NAMES = ("baby", "house", "dinner", "lake", "vacuum", "disks", "lights")
-EXTRA = {"baby": {"x": 1}, "house": {"x": 1}, "dinner": {"x": 1}, "lake": {"level": "sensor.l"}, "vacuum": {"x": 1}, "disks": {"x": 1}}
+NAMES = ("sleep", "house", "dinner", "lake", "vacuum", "disks", "lights")
+EXTRA = {"sleep": {"hatch": "media_player.x"}, "house": {"x": 1}, "dinner": {"x": 1}, "lake": {"level": "sensor.l"}, "vacuum": {"x": 1}, "disks": {"x": 1}}
 
 
 def boom(*a, **k):
@@ -256,13 +256,14 @@ home.ask()
 check("a new hour reads the house again", READS["means"] == 2)
 
 given = []
-blocks.baby = lambda get, cfg, now, tz, started, rows, door: given.append(rows) or {}
+blocks.sleep = lambda get, cfg, now, tz, started, rows, door: given.append(rows) or {}
 home = House({"media_player.h": "idle"}, (), {"baby": {"hatch": "media_player.h"}})
 hatch = home.live["media_player.h"]
 ROWS["v"] = [NS(state="idle", last_changed=hatch.last_changed)]
 fresh()
 home.ask(), home.ask()
 check("the nap history is read once while nothing changes", READS["rows"] == 1)
+check("the sleep block is sent under the name the options give it", "baby" in home.ask().body and "sleep" not in home.ask().body)
 hatch.state, hatch.last_changed = "playing", NOW["t"]
 home.ask(), home.ask()
 check("a nap just started reads again, and late rows are not kept", READS["rows"] == 3)

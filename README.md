@@ -71,7 +71,7 @@ Each card can also carry `icon` (a Phosphor name), `min`/`max` (the meter's scal
 
 Two optional blocks are set with `home_glance/save_blocks` and appear at the top level of the feed:
 
-- `baby`: a sleep phase (`awake`/`nap`/`asleep`/`unknown`/`offline`), when it began (`null` when unknown, e.g. a state re-stamped by a restart), last night, the 7-night average and up to 7 nights, read from ring-buffer helpers. Entity ids live in the options, never in code.
+- the sleep block, under any name you choose (the feed sends it under the same name; it is the one with a `hatch`): a sleep phase (`awake`/`nap`/`asleep`/`unknown`/`offline`), when it began (`null` when unknown, e.g. a state re-stamped by a restart), last night, the 7-night average and up to 7 nights, read from ring-buffer helpers. Entity ids live in the options, never in code.
 - `house`: thermostat reading/goal/mode, outside, and rooms per floor, each with 24 hourly means (`h24`).
 
 No entity id is ever sent in the feed. Tests: `python3 tests/test_blocks.py`.

@@ -262,12 +262,14 @@ def _block_builders(hass: HomeAssistant, data: Any, extra: dict[str, Any]) -> di
     """How each extra block is made."""
     get = _getter(hass)
 
-    async def baby():
+    sleep_name = blocks.sleep_key(extra)
+
+    async def sleep():
         # 8 days: the awake timer needs the last stop, the naps view the week
-        cfg = extra["baby"]
+        cfg = extra[sleep_name]
         rows = await _hatch_rows(hass, data, cfg["hatch"], 8 * 24) if cfg.get("hatch") else None
         door = await _hatch_rows(hass, data, cfg["door"], 8 * 24) if cfg.get("door") else None
-        return blocks.baby(get, cfg, dt_util.utcnow(), dt_util.get_default_time_zone(), hass.data.get(DATA_STARTED), rows, door)
+        return blocks.sleep(get, cfg, dt_util.utcnow(), dt_util.get_default_time_zone(), hass.data.get(DATA_STARTED), rows, door)
 
     async def house():
         cfg = extra["house"]
@@ -292,7 +294,8 @@ def _block_builders(hass: HomeAssistant, data: Any, extra: dict[str, Any]) -> di
     async def lights():
         return blocks.lights(get, extra["lights"], dt_util.now().date(), data.lights_on)
 
-    return {"baby": baby, "house": house, "dinner": dinner, "lake": lake, "vacuum": vacuum, "disks": disks, "lights": lights}
+    made = {sleep_name: sleep} if sleep_name else {}
+    return {**made, "house": house, "dinner": dinner, "lake": lake, "vacuum": vacuum, "disks": disks, "lights": lights}
 
 
 class HomeGlanceView(HomeAssistantView):

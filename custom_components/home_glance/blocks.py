@@ -218,7 +218,16 @@ def naps_by_day(rows: list | None, opens: list | None, manual: str, away: set[st
     return out
 
 
-def baby(get: Getter, cfg: dict[str, str], now: datetime, tz, started_at: datetime | None, history: list | None = None, door: list | None = None) -> dict[str, Any]:
+NAMED_BLOCKS = ("house", "dinner", "lake", "vacuum", "disks", "lights", "pictures")
+FEED_KEYS = ("at", "cards", "pages")
+
+
+def sleep_key(extra: dict[str, Any]) -> str | None:
+    """The name the sleep block is saved and sent under. The options choose it, so the code names nobody."""
+    return next((k for k, v in extra.items() if k not in NAMED_BLOCKS and k not in FEED_KEYS and isinstance(v, dict) and v.get("hatch")), None)
+
+
+def sleep(get: Getter, cfg: dict[str, str], now: datetime, tz, started_at: datetime | None, history: list | None = None, door: list | None = None) -> dict[str, Any]:
     """Phase, timer start, last night, average and the last 7 nights. Rules: the ios-widgets-v2 handoff, section 3.2."""
 
     def st(key: str):
