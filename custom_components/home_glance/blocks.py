@@ -368,17 +368,25 @@ def _text(raw: Any, limit: int = 80) -> str | None:
     return str(raw)[:limit] if raw not in (None, "", *UNAVAILABLE) else None
 
 
+def _dish(get: Getter, eid: str | None, attrs: dict[str, Any]) -> str | None:
+    """The dish's name. An empty night has words for a state ("Nothing planned") and a null `recipe`: that is no dish."""
+    if "recipe" in attrs and not attrs["recipe"]:
+        return None
+    return _text(_state(get, eid))
+
+
 def dinner(get: Getter, cfg: dict[str, Any], art: Callable[[Any], Any]) -> dict[str, Any]:
     """Tonight's dish with its drawing, and tomorrow's. `art` turns the sensor's SVG into shapes, or None."""
     a, b = _attrs(get, cfg.get("tonight")), _attrs(get, cfg.get("tomorrow"))
-    name = _text(_state(get, cfg.get("tonight")))
+    name = _dish(get, cfg.get("tonight"), a)
     return {
         "name": name,
         "short": _text(a.get("short")),
         "time": _text(a.get("time"), 20),
         "cooked": a.get("cooked") is True,
+        "planned": num(a.get("planned")),
         "art": art(a.get("svg")) if name else None,
-        "tomorrow": {"name": _text(_state(get, cfg.get("tomorrow"))), "short": _text(b.get("short")), "time": _text(b.get("time"), 20)},
+        "tomorrow": {"name": _dish(get, cfg.get("tomorrow"), b), "short": _text(b.get("short")), "time": _text(b.get("time"), 20)},
     }
 
 

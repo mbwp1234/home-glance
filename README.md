@@ -80,7 +80,7 @@ No entity id is ever sent in the feed. Tests: `python3 tests/test_blocks.py`.
 
 More optional blocks for `home_glance/save_blocks`. Each appears at the top level of the feed under its own name.
 
-- `dinner` `{tonight, tomorrow}`: a dish and tomorrow's. If the sensor has an `svg` attribute, it is sent as plain shapes (`art`) a widget can draw.
+- `dinner` `{tonight, tomorrow}`: a dish and tomorrow's. If the sensor has an `svg` attribute, it is sent as plain shapes (`art`) a widget can draw. A `planned` attribute is sent as the count of dinners planned. A null `recipe` attribute marks an empty night, so its state is not taken for a dish.
 - `lake` `{level, full}`: the level now, 30 daily means and 52 weekly means.
 - `vacuum` `{area, minutes, filter, brush, side, battery, last}` and `disks` `[{l, e}]`.
 - `lights` `{groups: [{k, l, e, season?}], devices, proxy}`: which groups are on. `season` is `["MM-DD", "MM-DD"]`; outside it the group is not sent.
